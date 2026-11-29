@@ -366,17 +366,15 @@ export function ChangeRequestsTab({
           </div>
 
           {canManage && (
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={handleOpenAddModal}
-              className="shrink-0"
+            <a
+              href={`/acceleron-plus/pmt/${projectId}/change-requests/new`}
+              className="inline-flex items-center px-3 py-1.5 text-xs font-semibold rounded-lg bg-navy-900 text-white hover:bg-navy-800 transition-colors shrink-0"
             >
               <svg className="w-4 h-4 mr-1.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
               </svg>
               Add Change Request
-            </Button>
+            </a>
           )}
         </div>
       </div>
@@ -397,9 +395,12 @@ export function ChangeRequestsTab({
               Add a change request to record customer scope extensions, attach signed POs or contracts, estimate planned hours, and update the project order value.
             </p>
             {canManage && (
-              <Button variant="primary" size="sm" onClick={handleOpenAddModal} className="mt-2">
+              <a
+                href={`/acceleron-plus/pmt/${projectId}/change-requests/new`}
+                className="inline-flex items-center px-3 py-1.5 text-xs font-semibold rounded-lg bg-navy-900 text-white hover:bg-navy-800 transition-colors mt-2"
+              >
                 + Add First Change Request
-              </Button>
+              </a>
             )}
           </div>
         ) : (

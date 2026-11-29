@@ -10,6 +10,7 @@ import React, {
   useState,
 } from "react";
 import Link from "next/link";
+import { createPortal } from "react-dom";
 import { useRouter, useSearchParams } from "next/navigation";
 import type { AppRole, Project, ProjectManagerRef } from "@/lib/types";
 import { computeProjectHealth, HEALTH_META, type ProjectHealth } from "@/lib/project-health";
@@ -270,6 +271,11 @@ export function ProjectListClient({
   const [section, setSection] = useState<"projects" | "ams" | "incomplete">(
     initialView === "ams" ? "ams" : initialView === "incomplete" ? "incomplete" : "projects"
   );
+  useEffect(() => {
+    const v = searchParams.get("view");
+    setSection(v === "ams" ? "ams" : v === "incomplete" ? "incomplete" : "projects");
+    setCurrentPage(1);
+  }, [searchParams]);
   const [projects, setProjects] = useState<EnrichedProject[]>(initialProjects);
   const [showTransferAms, setShowTransferAms] = useState(false);
   const [transferSelected, setTransferSelected] = useState<Set<string>>(new Set());
@@ -978,6 +984,7 @@ export function ProjectListClient({
                     if (section === "incomplete") setSelectedIncomplete(proj);
                     else openProject(proj);
                   }}
+                  showMissingInfo={section === "incomplete"}
                   onPrefetch={prefetchProject}
                   onEditManagers={openManagers}
                 />
@@ -1101,8 +1108,8 @@ export function ProjectListClient({
         )}
       </DropdownPanel>
 
-      {/* ── Transfer to AMS Modal ── */}
-      {showTransferAms && (
+      {/* ── Transfer to AMS Modal (portaled to body so it centers on screen) ── */}
+      {showTransferAms && typeof document !== "undefined" && createPortal(
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-navy-950/50 backdrop-blur-xs p-4">
           <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-navy-900/10 space-y-4">
             <div className="flex items-start justify-between gap-2">
@@ -1196,11 +1203,12 @@ export function ProjectListClient({
               </Button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
-      {/* ── Missing Info Checklist Modal (Incomplete Info section) ── */}
-      {selectedIncomplete && (
+      {/* ── Missing Info Checklist Modal (portaled to body so it centers on screen) ── */}
+      {selectedIncomplete && typeof document !== "undefined" && createPortal(
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-navy-950/50 backdrop-blur-xs p-4">
           <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-navy-900/10 space-y-4">
             <div className="flex items-start justify-between gap-2">
@@ -1269,7 +1277,8 @@ export function ProjectListClient({
               </Link>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       <Toaster />
@@ -1348,6 +1357,7 @@ const ProjectRow = memo(function ProjectRow({
   flash,
   editing,
   canManagePMs,
+  showMissingInfo,
   onOpen,
   onPrefetch,
   onEditManagers,
@@ -1357,6 +1367,7 @@ const ProjectRow = memo(function ProjectRow({
   flash: boolean;
   editing: boolean;
   canManagePMs: boolean;
+  showMissingInfo?: boolean;
   onOpen: (p: Project) => void;
   onPrefetch: (p: Project) => void;
   onEditManagers: (projectId: string, anchor: HTMLElement) => void;
@@ -1451,7 +1462,7 @@ const ProjectRow = memo(function ProjectRow({
                       </span>
                     </>
                   )}
-                  {(ep.incompleteReasons ?? []).map((reason) => (
+                  {showMissingInfo && (ep.incompleteReasons ?? []).map((reason) => (
                     <span
                       key={reason}
                       className="inline-flex items-center rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 border border-amber-200/80"

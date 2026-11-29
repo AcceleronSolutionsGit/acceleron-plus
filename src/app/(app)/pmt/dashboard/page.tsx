@@ -1,6 +1,7 @@
 import React from "react";
 import { DashboardClient } from "./DashboardClient";
 import { projectDb, itsmDb, identityDb } from "@/lib/db";
+import { getProjects } from "@/lib/api";
 import { mapProjectRow } from "@/lib/row-mapper";
 import { getSession, projectsManagedBy } from "@/lib/auth";
 import { canSeeProjectFinancials, redactProjectFinancials } from "@/lib/permissions";
@@ -178,11 +179,7 @@ export default async function PMTDashboardPage() {
   }));
 
   // 5. Executive KPIs: Health, Group/Non-Group, Company Health, PM Health, AMS, Incomplete Info, Inactive Users
-  const allProjectRows = await projectDb("projects")
-    .whereNot("status", "scrapped")
-    .orderBy("created_at", "desc")
-    .catch(() => []);
-  const fullProjects = allProjectRows.map((r: any) => mapProjectRow(r));
+  const fullProjects = await getProjects();
   const scopedFull = isAdmin ? fullProjects : fullProjects.filter((p) => managed.has(p.id));
   const scopedIds = scopedFull.map((p) => p.id);
 
@@ -248,11 +245,15 @@ export default async function PMTDashboardPage() {
     if (h === "on_track" || h === "delayed" || h === "overdue" || h === "closed") cEntry[h] += 1;
     companyHealthMap.set(comp, cEntry);
 
-    const pmName = p.projectManager?.fullName || "Unassigned";
-    const pEntry = pmHealthMap.get(pmName) ?? { pmName, total: 0, overdue: 0, delayed: 0, on_track: 0, closed: 0 };
-    pEntry.total += 1;
-    if (h === "on_track" || h === "delayed" || h === "overdue" || h === "closed") pEntry[h] += 1;
-    pmHealthMap.set(pmName, pEntry);
+    const pmList = p.managers && p.managers.length > 0
+      ? p.managers.map((m) => m.fullName)
+      : [p.projectManager?.fullName || "Unassigned"];
+    for (const pmName of pmList) {
+      const pEntry = pmHealthMap.get(pmName) ?? { pmName, total: 0, overdue: 0, delayed: 0, on_track: 0, closed: 0 };
+      pEntry.total += 1;
+      if (h === "on_track" || h === "delayed" || h === "overdue" || h === "closed") pEntry[h] += 1;
+      pmHealthMap.set(pmName, pEntry);
+    }
 
     if (p.isAms) {
       amsCount += 1;

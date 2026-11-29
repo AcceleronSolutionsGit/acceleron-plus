@@ -381,9 +381,27 @@ export function Sidebar({ user, hasDirectReports = false }: { user: User; hasDir
                   isCollapsed={isCollapsed}
                 />
                 <NavItem
+                  href="/pmt/dashboard"
+                  icon={<ChartIcon />}
+                  label="Dashboard"
+                  isCollapsed={isCollapsed}
+                />
+                <NavItem
                   href="/pmt"
                   icon={<FolderIcon />}
                   label="Projects"
+                  isCollapsed={isCollapsed}
+                />
+                <NavItem
+                  href="/pmt?view=ams"
+                  icon={<FolderPlusIcon />}
+                  label="AMS"
+                  isCollapsed={isCollapsed}
+                />
+                <NavItem
+                  href="/pmt?view=incomplete"
+                  icon={<ClipboardCheckIcon />}
+                  label="Incomplete Info"
                   isCollapsed={isCollapsed}
                 />
                 <NavItem
@@ -633,7 +651,10 @@ export function Sidebar({ user, hasDirectReports = false }: { user: User; hasDir
                   {isPmOrAdmin && (
                     <>
                       <NavSection label="Project Management" isCollapsed={false} />
+                      <NavItem href="/pmt/dashboard" icon={<ChartIcon />} label="Dashboard" isCollapsed={false} />
                       <NavItem href="/pmt" icon={<FolderIcon />} label="Projects" isCollapsed={false} />
+                      <NavItem href="/pmt?view=ams" icon={<FolderPlusIcon />} label="AMS" isCollapsed={false} />
+                      <NavItem href="/pmt?view=incomplete" icon={<ClipboardCheckIcon />} label="Incomplete Info" isCollapsed={false} />
                       <NavItem href="/pmt/mis" icon={<ChartIcon />} label="Project MIS" isCollapsed={false} />
                       <NavItem href="/pmt/governance" icon={<ShieldIcon />} label="Governance" isCollapsed={false} />
                     </>
