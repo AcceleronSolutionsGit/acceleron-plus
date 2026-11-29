@@ -102,15 +102,18 @@ export function DashboardClient({
     healthCounts: { on_track: number; delayed: number; overdue: number; closed: number };
     classCounts: { group: number; non_group: number };
     companyHealth: Array<{ company: string; total: number; overdue: number; delayed: number; on_track: number; closed: number }>;
-    pmHealth: Array<{ pmName: string; total: number; overdue: number; delayed: number; on_track: number; closed: number }>;
+    pmHealth: Array<{ pmKey: string; pmName: string; total: number; overdue: number; delayed: number; on_track: number; closed: number }>;
     ams: { count: number; tickets: number; billing: number };
     incompleteCount: number;
     inactiveUsers: Array<{ id: string; fullName: string; email: string; lastLoginAt: string | null }>;
     underUtilisedResources?: Array<{ employeeId: string; fullName: string; department: string | null; totalPercent: number }>;
+    fullyUtilisedResources?: Array<{ employeeId: string; fullName: string; department: string | null; totalPercent: number }>;
+    overUtilisedResources?: Array<{ employeeId: string; fullName: string; department: string | null; totalPercent: number }>;
   };
 }) {
   const [companyFilter, setCompanyFilter] = useState("");
   const [pmFilter, setPmFilter] = useState("");
+  const [utilTab, setUtilTab] = useState<"all" | "over" | "full" | "under">("all");
 
   const scopeNote = financeScope === "all" ? "All active projects" : "Projects you manage";
   const activeCount = projects.filter((p) => p.status === "active").length;
@@ -491,7 +494,7 @@ export function DashboardClient({
                     placeholder="Filter PM..."
                     className="w-32 rounded-lg border border-navy-900/10 bg-neutral-50/60 px-2.5 py-1 text-xs text-navy-800 placeholder:text-navy-400 focus:border-navy-400 focus:bg-white focus:outline-none"
                   />
-                  <Link href="/pmt" className="text-xs font-semibold text-navy-600 hover:text-navy-900 hover:underline whitespace-nowrap">
+                  <Link href="/pmt?reset=1" className="text-xs font-semibold text-navy-600 hover:text-navy-900 hover:underline whitespace-nowrap">
                     View all →
                   </Link>
                 </div>
@@ -509,33 +512,76 @@ export function DashboardClient({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-neutral-100">
-                    {filteredPms.map((pm) => (
-                      <tr key={pm.pmName} className="hover:bg-navy-50/40 transition-colors">
-                        <td className="py-2.5 pr-2">
-                          <div className="font-semibold text-navy-900 truncate max-w-[190px]" title={pm.pmName}>
-                            {pm.pmName}
-                          </div>
-                          <HealthMiniBar row={pm} />
-                        </td>
-                        <td className="py-2.5 text-right font-bold tabular-nums text-navy-800">{pm.total}</td>
-                        <td className="py-2.5 text-right tabular-nums">
-                          {pm.on_track > 0 ? (
-                            <span className="inline-flex items-center justify-center min-w-[22px] px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-semibold">{pm.on_track}</span>
-                          ) : <span className="text-navy-300">0</span>}
-                        </td>
-                        <td className="py-2.5 text-right tabular-nums">
-                          {pm.delayed > 0 ? (
-                            <span className="inline-flex items-center justify-center min-w-[22px] px-1.5 py-0.5 rounded-full bg-amber-50 text-amber-700 font-semibold">{pm.delayed}</span>
-                          ) : <span className="text-navy-300">0</span>}
-                        </td>
-                        <td className="py-2.5 text-right tabular-nums">
-                          {pm.overdue > 0 ? (
-                            <span className="inline-flex items-center justify-center min-w-[22px] px-1.5 py-0.5 rounded-full bg-red-50 text-red-700 font-bold">{pm.overdue}</span>
-                          ) : <span className="text-navy-300">0</span>}
-                        </td>
-                        <td className="py-2.5 text-right tabular-nums text-slate-500">{pm.closed}</td>
-                      </tr>
-                    ))}
+                    {filteredPms.map((pm) => {
+                      const pmQuery = `pm=${encodeURIComponent(pm.pmKey)}`;
+                      return (
+                        <tr key={pm.pmName} className="hover:bg-navy-50/40 transition-colors">
+                          <td className="py-2.5 pr-2">
+                            <Link
+                              href={`/pmt?${pmQuery}`}
+                              className="font-semibold text-navy-900 hover:text-blue-600 hover:underline truncate max-w-[190px] block"
+                              title={`View all projects for ${pm.pmName}`}
+                            >
+                              {pm.pmName}
+                            </Link>
+                            <HealthMiniBar row={pm} />
+                          </td>
+                          <td className="py-2.5 text-right font-bold tabular-nums">
+                            <Link
+                              href={`/pmt?${pmQuery}`}
+                              className="text-navy-800 hover:text-blue-600 hover:underline"
+                              title={`View all ${pm.total} projects for ${pm.pmName}`}
+                            >
+                              {pm.total}
+                            </Link>
+                          </td>
+                          <td className="py-2.5 text-right tabular-nums">
+                            {pm.on_track > 0 ? (
+                              <Link
+                                href={`/pmt?${pmQuery}&health=on_track`}
+                                className="inline-flex items-center justify-center min-w-[22px] px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-semibold hover:ring-1 hover:ring-emerald-400 transition"
+                                title={`View ${pm.on_track} On Track projects for ${pm.pmName}`}
+                              >
+                                {pm.on_track}
+                              </Link>
+                            ) : <span className="text-navy-300">0</span>}
+                          </td>
+                          <td className="py-2.5 text-right tabular-nums">
+                            {pm.delayed > 0 ? (
+                              <Link
+                                href={`/pmt?${pmQuery}&health=delayed`}
+                                className="inline-flex items-center justify-center min-w-[22px] px-1.5 py-0.5 rounded-full bg-amber-50 text-amber-700 font-semibold hover:ring-1 hover:ring-amber-400 transition"
+                                title={`View ${pm.delayed} Delayed projects for ${pm.pmName}`}
+                              >
+                                {pm.delayed}
+                              </Link>
+                            ) : <span className="text-navy-300">0</span>}
+                          </td>
+                          <td className="py-2.5 text-right tabular-nums">
+                            {pm.overdue > 0 ? (
+                              <Link
+                                href={`/pmt?${pmQuery}&health=overdue`}
+                                className="inline-flex items-center justify-center min-w-[22px] px-1.5 py-0.5 rounded-full bg-red-50 text-red-700 font-bold hover:ring-1 hover:ring-red-400 transition"
+                                title={`View ${pm.overdue} Overdue projects for ${pm.pmName}`}
+                              >
+                                {pm.overdue}
+                              </Link>
+                            ) : <span className="text-navy-300">0</span>}
+                          </td>
+                          <td className="py-2.5 text-right tabular-nums text-slate-500">
+                            {pm.closed > 0 ? (
+                              <Link
+                                href={`/pmt?${pmQuery}&health=closed`}
+                                className="hover:text-navy-900 hover:underline"
+                                title={`View ${pm.closed} Closed projects for ${pm.pmName}`}
+                              >
+                                {pm.closed}
+                              </Link>
+                            ) : <span className="text-navy-300">0</span>}
+                          </td>
+                        </tr>
+                      );
+                    })}
                     {filteredPms.length === 0 && (
                       <tr>
                         <td colSpan={6} className="py-8 text-center text-navy-400">
@@ -782,33 +828,93 @@ export function DashboardClient({
       {userRole === "admin" &&
         executiveKpis &&
         ((executiveKpis.underUtilisedResources && executiveKpis.underUtilisedResources.length > 0) ||
-          executiveKpis.inactiveUsers.length > 0) && (
+          (executiveKpis.fullyUtilisedResources && executiveKpis.fullyUtilisedResources.length > 0) ||
+          (executiveKpis.overUtilisedResources && executiveKpis.overUtilisedResources.length > 0) ||
+          executiveKpis.inactiveUsers.length > 0) && (() => {
+          const overList = executiveKpis.overUtilisedResources ?? [];
+          const fullList = executiveKpis.fullyUtilisedResources ?? [];
+          const underList = executiveKpis.underUtilisedResources ?? [];
+          const allList = [...overList, ...fullList, ...underList];
+          const activeUtilList =
+            utilTab === "over"
+              ? overList
+              : utilTab === "full"
+                ? fullList
+                : utilTab === "under"
+                  ? underList
+                  : allList;
+
+          return (
           <section className="space-y-3">
             <SectionLabel>Resource &amp; Account Governance</SectionLabel>
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-              {/* Under-Utilised Resources */}
-              {executiveKpis.underUtilisedResources && executiveKpis.underUtilisedResources.length > 0 && (
+              {/* Resource Utilisation (Over, 100%, Under) */}
+              {allList.length > 0 && (
                 <div className="bg-white rounded-2xl border border-navy-900/10 p-5 shadow-xs hover:shadow-sm transition-shadow">
-                  <div className="flex items-center justify-between gap-2 mb-3 pb-3 border-b border-neutral-100">
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-3 pb-3 border-b border-neutral-100">
                     <div>
                       <h3 className="text-sm font-bold text-navy-900">
-                        Under-Utilised Resources (&lt;100%)
+                        Resource Utilisation
                       </h3>
                       <p className="text-[11px] text-navy-400 mt-0.5">
-                        Employees on bench (0%) or partly allocated (&lt;100%)
+                        Over-utilised (&gt;100%), 100% allocated, and under-utilised (&lt;100%)
                       </p>
                     </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-blue-50 text-blue-700 border border-blue-200">
-                        {executiveKpis.underUtilisedResources.length}
-                      </span>
-                      <Link href="/admin/allocations" className="text-xs font-semibold text-navy-600 hover:underline">
-                        Manage →
-                      </Link>
-                    </div>
+                    <Link href="/admin/allocations" className="text-xs font-semibold text-navy-600 hover:underline shrink-0">
+                      Manage →
+                    </Link>
                   </div>
+
+                  {/* Filter pills */}
+                  <div className="flex flex-wrap items-center gap-1.5 mb-3">
+                    <button
+                      type="button"
+                      onClick={() => setUtilTab("all")}
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition ${
+                        utilTab === "all"
+                          ? "bg-navy-900 text-white"
+                          : "bg-neutral-100 text-navy-600 hover:bg-neutral-200"
+                      }`}
+                    >
+                      All ({allList.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setUtilTab("over")}
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition ${
+                        utilTab === "over"
+                          ? "bg-red-600 text-white"
+                          : "bg-red-50 text-red-700 hover:bg-red-100"
+                      }`}
+                    >
+                      Over (&gt;100%) · {overList.length}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setUtilTab("full")}
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition ${
+                        utilTab === "full"
+                          ? "bg-emerald-600 text-white"
+                          : "bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+                      }`}
+                    >
+                      100% · {fullList.length}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setUtilTab("under")}
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition ${
+                        utilTab === "under"
+                          ? "bg-blue-600 text-white"
+                          : "bg-blue-50 text-blue-700 hover:bg-blue-100"
+                      }`}
+                    >
+                      Under (&lt;100%) · {underList.length}
+                    </button>
+                  </div>
+
                   <div className="max-h-64 overflow-y-auto divide-y divide-neutral-100 pr-1">
-                    {executiveKpis.underUtilisedResources.map((r) => (
+                    {activeUtilList.map((r) => (
                       <div key={`${r.employeeId}-${r.fullName}`} className="flex items-center justify-between py-2 text-xs gap-3">
                         <div className="min-w-0 flex items-center gap-2">
                           {r.employeeId && (
@@ -823,15 +929,30 @@ export function DashboardClient({
                         </div>
                         <span
                           className={
-                            r.totalPercent === 0
-                              ? "text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full shrink-0"
-                              : "text-[11px] font-bold text-blue-700 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded-full shrink-0"
+                            r.totalPercent > 100
+                              ? "text-[11px] font-bold text-red-700 bg-red-50 border border-red-200 px-2 py-0.5 rounded-full shrink-0"
+                              : r.totalPercent === 100
+                                ? "text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full shrink-0"
+                                : r.totalPercent === 0
+                                  ? "text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full shrink-0"
+                                  : "text-[11px] font-bold text-blue-700 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded-full shrink-0"
                           }
                         >
-                          {r.totalPercent === 0 ? "0% (Bench)" : `${r.totalPercent}% allocated`}
+                          {r.totalPercent > 100
+                            ? `${r.totalPercent}% (Over)`
+                            : r.totalPercent === 100
+                              ? "100% (Optimal)"
+                              : r.totalPercent === 0
+                                ? "0% (Bench)"
+                                : `${r.totalPercent}% allocated`}
                         </span>
                       </div>
                     ))}
+                    {activeUtilList.length === 0 && (
+                      <div className="py-8 text-center text-navy-400 text-xs">
+                        No resources in this category
+                      </div>
+                    )}
                   </div>
                 </div>
               )}
@@ -852,7 +973,7 @@ export function DashboardClient({
                       {executiveKpis.inactiveUsers.length} users
                     </span>
                   </div>
-                  <div className="max-h-64 overflow-y-auto divide-y divide-neutral-100 pr-1">
+                  <div className="max-h-72 overflow-y-auto divide-y divide-neutral-100 pr-1">
                     {executiveKpis.inactiveUsers.map((u) => (
                       <div key={u.id} className="flex items-center justify-between py-2 text-xs gap-3">
                         <div className="min-w-0">
@@ -875,7 +996,8 @@ export function DashboardClient({
               )}
             </div>
           </section>
-        )}
+          );
+        })()}
     </div>
   );
 }

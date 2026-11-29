@@ -225,7 +225,7 @@ export default async function PMTDashboardPage() {
   const healthCounts = { on_track: 0, delayed: 0, overdue: 0, closed: 0 };
   const classCounts = { group: 0, non_group: 0 };
   const companyHealthMap = new Map<string, { company: string; total: number; overdue: number; delayed: number; on_track: number; closed: number }>();
-  const pmHealthMap = new Map<string, { pmName: string; total: number; overdue: number; delayed: number; on_track: number; closed: number }>();
+  const pmHealthMap = new Map<string, { pmKey: string; pmName: string; total: number; overdue: number; delayed: number; on_track: number; closed: number }>();
   let amsCount = 0;
   let amsTickets = 0;
   let amsBilling = 0;
@@ -246,13 +246,13 @@ export default async function PMTDashboardPage() {
     companyHealthMap.set(comp, cEntry);
 
     const pmList = p.managers && p.managers.length > 0
-      ? p.managers.map((m) => m.fullName)
-      : [p.projectManager?.fullName || "Unassigned"];
-    for (const pmName of pmList) {
-      const pEntry = pmHealthMap.get(pmName) ?? { pmName, total: 0, overdue: 0, delayed: 0, on_track: 0, closed: 0 };
+      ? p.managers.map((m) => ({ pmKey: m.key, pmName: m.fullName }))
+      : [{ pmKey: "none", pmName: p.projectManager?.fullName || "Unassigned" }];
+    for (const pm of pmList) {
+      const pEntry = pmHealthMap.get(pm.pmName) ?? { pmKey: pm.pmKey, pmName: pm.pmName, total: 0, overdue: 0, delayed: 0, on_track: 0, closed: 0 };
       pEntry.total += 1;
       if (h === "on_track" || h === "delayed" || h === "overdue" || h === "closed") pEntry[h] += 1;
-      pmHealthMap.set(pmName, pEntry);
+      pmHealthMap.set(pm.pmName, pEntry);
     }
 
     if (p.isAms) {
@@ -274,9 +274,11 @@ export default async function PMTDashboardPage() {
     if (inc.length > 0) incompleteCount += 1;
   }
 
-  // Inactive / never logged-in users & Under-utilised resources (Admin only)
+  // Inactive / never logged-in users & Resource Utilisation (Admin only)
   let inactiveUsers: Array<{ id: string; fullName: string; email: string; lastLoginAt: string | null }> = [];
   let underUtilisedResources: Array<{ employeeId: string; fullName: string; department: string | null; totalPercent: number }> = [];
+  let fullyUtilisedResources: Array<{ employeeId: string; fullName: string; department: string | null; totalPercent: number }> = [];
+  let overUtilisedResources: Array<{ employeeId: string; fullName: string; department: string | null; totalPercent: number }> = [];
   if (isAdmin) {
     const cutoff = new Date();
     cutoff.setDate(cutoff.getDate() - 30);
@@ -325,20 +327,29 @@ export default async function PMTDashboardPage() {
       }
     }
 
-    underUtilisedResources = (empRows as any[])
-      .map((e) => {
-        const empId = String(e.employee_id || "").trim();
-        const name = String(e.full_name || "Unknown");
-        const totalPercent = allocByEmp.get(empId) ?? allocByName.get(name.toLowerCase()) ?? 0;
-        return {
-          employeeId: empId,
-          fullName: name,
-          department: e.department ? String(e.department) : null,
-          totalPercent: Math.round(totalPercent),
-        };
-      })
+    const allResourceUtil = (empRows as any[]).map((e) => {
+      const empId = String(e.employee_id || "").trim();
+      const name = String(e.full_name || "Unknown");
+      const totalPercent = allocByEmp.get(empId) ?? allocByName.get(name.toLowerCase()) ?? 0;
+      return {
+        employeeId: empId,
+        fullName: name,
+        department: e.department ? String(e.department) : null,
+        totalPercent: Math.round(totalPercent),
+      };
+    });
+
+    underUtilisedResources = allResourceUtil
       .filter((r) => r.totalPercent < 100)
       .sort((a, b) => a.totalPercent - b.totalPercent || a.fullName.localeCompare(b.fullName));
+
+    fullyUtilisedResources = allResourceUtil
+      .filter((r) => r.totalPercent === 100)
+      .sort((a, b) => a.fullName.localeCompare(b.fullName));
+
+    overUtilisedResources = allResourceUtil
+      .filter((r) => r.totalPercent > 100)
+      .sort((a, b) => b.totalPercent - a.totalPercent || a.fullName.localeCompare(b.fullName));
   }
 
   const executiveKpis = {
@@ -350,6 +361,8 @@ export default async function PMTDashboardPage() {
     incompleteCount,
     inactiveUsers,
     underUtilisedResources,
+    fullyUtilisedResources,
+    overUtilisedResources,
   };
 
   return (

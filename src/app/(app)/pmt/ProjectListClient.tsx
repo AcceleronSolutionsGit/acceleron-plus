@@ -274,6 +274,18 @@ export function ProjectListClient({
   useEffect(() => {
     const v = searchParams.get("view");
     setSection(v === "ams" ? "ams" : v === "incomplete" ? "incomplete" : "projects");
+    const pmParam = searchParams.get("pm");
+    const healthParam = searchParams.get("health");
+    const clientParam = searchParams.get("client");
+    const resetParam = searchParams.get("reset");
+    if (pmParam || healthParam || clientParam || resetParam === "1") {
+      setFilters({
+        ...DEFAULT_FILTERS,
+        ...(pmParam ? { manager: pmParam } : {}),
+        ...(healthParam ? { health: healthParam } : {}),
+        ...(clientParam ? { client: clientParam } : {}),
+      });
+    }
     setCurrentPage(1);
   }, [searchParams]);
   const [projects, setProjects] = useState<EnrichedProject[]>(initialProjects);
@@ -292,9 +304,22 @@ export function ProjectListClient({
 
   const deferredQuery = useDeferredValue(filters.q);
 
-  // Filters survive opening a project and coming back.
+  // Filters survive opening a project and coming back, unless URL query params override them.
   useEffect(() => {
-    setFilters(readStoredFilters());
+    const pmParam = searchParams.get("pm");
+    const healthParam = searchParams.get("health");
+    const clientParam = searchParams.get("client");
+    const resetParam = searchParams.get("reset");
+    if (pmParam || healthParam || clientParam || resetParam === "1") {
+      setFilters({
+        ...DEFAULT_FILTERS,
+        ...(pmParam ? { manager: pmParam } : {}),
+        ...(healthParam ? { health: healthParam } : {}),
+        ...(clientParam ? { client: clientParam } : {}),
+      });
+    } else {
+      setFilters(readStoredFilters());
+    }
     setRestored(true);
     prefetchPeople();
     // Fetch enriched project metadata (health, incompleteReasons, AMS ticket/MSR counts)
