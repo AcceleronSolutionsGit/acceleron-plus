@@ -1345,6 +1345,46 @@ const ProjectRow = memo(function ProjectRow({
                 )}
               </div>
             )}
+            {/* Health, AMS & Incomplete Info Badges */}
+            {(() => {
+              const ep = p as Project & {
+                health?: ProjectHealth;
+                incompleteReasons?: string[];
+                ticketCount?: number;
+                msrCount?: number;
+              };
+              const h = ep.health ?? computeProjectHealth(p);
+              const hm = HEALTH_META[h];
+              return (
+                <div className="mt-1.5 flex items-center gap-1.5 flex-wrap">
+                  <span className={cn("inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold", hm.badgeClass)}>
+                    <span className={cn("h-1.5 w-1.5 rounded-full", hm.dotClass)} />
+                    {hm.label}
+                  </span>
+                  {p.isAms && (
+                    <>
+                      <span className="inline-flex items-center rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-700 ring-1 ring-indigo-600/20">
+                        AMS
+                      </span>
+                      <span className="inline-flex items-center rounded bg-neutral-100 px-1.5 py-0.5 text-[10px] font-medium text-navy-600">
+                        Tickets: {ep.ticketCount ?? 0}
+                      </span>
+                      <span className="inline-flex items-center rounded bg-neutral-100 px-1.5 py-0.5 text-[10px] font-medium text-navy-600">
+                        MSR/Docs: {ep.msrCount ?? 0}
+                      </span>
+                    </>
+                  )}
+                  {(ep.incompleteReasons ?? []).map((reason) => (
+                    <span
+                      key={reason}
+                      className="inline-flex items-center rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 border border-amber-200/80"
+                    >
+                      ⚠ {reason}
+                    </span>
+                  ))}
+                </div>
+              );
+            })()}
           </div>
         </div>
       </td>

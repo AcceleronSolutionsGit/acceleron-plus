@@ -127,34 +127,51 @@ export function DashboardClient({
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             {/* Company-wise Health */}
-            <div className="bg-white rounded-xl border border-navy-900/10 p-4 shadow-2xs">
-              <div className="flex items-center justify-between mb-3">
-                <h3 className="text-sm font-bold text-navy-900">Company-wise Project Health</h3>
-                <span className="text-[11px] text-navy-500">
-                  Group: {executiveKpis.classCounts.group} · Non-Group: {executiveKpis.classCounts.non_group}
-                </span>
+            <div className="bg-white rounded-2xl border border-navy-900/10 p-5 shadow-xs hover:shadow-sm transition-shadow">
+              <div className="flex items-center justify-between gap-2 mb-4 pb-3 border-b border-neutral-100">
+                <div>
+                  <h3 className="text-sm font-bold text-navy-900">Company-wise Project Health</h3>
+                  <p className="text-[11px] text-navy-400 mt-0.5">
+                    Group: <strong className="text-navy-700">{executiveKpis.classCounts.group}</strong> · Non-Group: <strong className="text-navy-700">{executiveKpis.classCounts.non_group}</strong>
+                  </p>
+                </div>
+                <Link href="/pmt" className="text-xs font-semibold text-navy-600 hover:text-navy-900 hover:underline">
+                  Filter by company →
+                </Link>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-xs">
                   <thead>
-                    <tr className="border-b border-neutral-100 text-[10px] uppercase text-navy-400">
-                      <th className="text-left py-1.5 font-semibold">Company</th>
-                      <th className="text-right py-1.5 font-semibold">Total</th>
-                      <th className="text-right py-1.5 font-semibold text-emerald-700">On Track</th>
-                      <th className="text-right py-1.5 font-semibold text-amber-700">Delayed</th>
-                      <th className="text-right py-1.5 font-semibold text-red-700">Overdue</th>
-                      <th className="text-right py-1.5 font-semibold text-slate-600">Closed</th>
+                    <tr className="text-[10px] uppercase tracking-wider text-navy-400 border-b border-neutral-100">
+                      <th className="text-left py-2 font-semibold">Company</th>
+                      <th className="text-right py-2 font-semibold">Total</th>
+                      <th className="text-right py-2 font-semibold text-emerald-700">On Track</th>
+                      <th className="text-right py-2 font-semibold text-amber-700">Delayed</th>
+                      <th className="text-right py-2 font-semibold text-red-700">Overdue</th>
+                      <th className="text-right py-2 font-semibold text-slate-600">Closed</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-neutral-100">
                     {executiveKpis.companyHealth.map((c) => (
-                      <tr key={c.company} className="hover:bg-neutral-50/70">
-                        <td className="py-1.5 font-medium text-navy-900 truncate max-w-[180px]">{c.company}</td>
-                        <td className="py-1.5 text-right font-semibold">{c.total}</td>
-                        <td className="py-1.5 text-right text-emerald-700">{c.on_track}</td>
-                        <td className="py-1.5 text-right text-amber-700">{c.delayed}</td>
-                        <td className="py-1.5 text-right font-bold text-red-600">{c.overdue}</td>
-                        <td className="py-1.5 text-right text-slate-500">{c.closed}</td>
+                      <tr key={c.company} className="hover:bg-navy-50/40 transition-colors">
+                        <td className="py-2.5 font-semibold text-navy-900 truncate max-w-[180px]">{c.company}</td>
+                        <td className="py-2.5 text-right font-bold tabular-nums text-navy-800">{c.total}</td>
+                        <td className="py-2.5 text-right tabular-nums">
+                          {c.on_track > 0 ? (
+                            <span className="inline-flex items-center justify-center min-w-[22px] px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-semibold">{c.on_track}</span>
+                          ) : <span className="text-navy-300">0</span>}
+                        </td>
+                        <td className="py-2.5 text-right tabular-nums">
+                          {c.delayed > 0 ? (
+                            <span className="inline-flex items-center justify-center min-w-[22px] px-1.5 py-0.5 rounded-full bg-amber-50 text-amber-700 font-semibold">{c.delayed}</span>
+                          ) : <span className="text-navy-300">0</span>}
+                        </td>
+                        <td className="py-2.5 text-right tabular-nums">
+                          {c.overdue > 0 ? (
+                            <span className="inline-flex items-center justify-center min-w-[22px] px-1.5 py-0.5 rounded-full bg-red-50 text-red-700 font-bold">{c.overdue}</span>
+                          ) : <span className="text-navy-300">0</span>}
+                        </td>
+                        <td className="py-2.5 text-right tabular-nums text-slate-500">{c.closed}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -163,34 +180,49 @@ export function DashboardClient({
             </div>
 
             {/* PM-wise Health */}
-            <div className="bg-white rounded-xl border border-navy-900/10 p-4 shadow-2xs">
-              <div className="flex items-center justify-between mb-3">
-                <h3 className="text-sm font-bold text-navy-900">PM-wise Project Health</h3>
-                <Link href="/pmt" className="text-[11px] font-semibold text-navy-600 hover:underline">
+            <div className="bg-white rounded-2xl border border-navy-900/10 p-5 shadow-xs hover:shadow-sm transition-shadow">
+              <div className="flex items-center justify-between gap-2 mb-4 pb-3 border-b border-neutral-100">
+                <div>
+                  <h3 className="text-sm font-bold text-navy-900">PM-wise Project Health</h3>
+                  <p className="text-[11px] text-navy-400 mt-0.5">Delivery health grouped by Project Manager</p>
+                </div>
+                <Link href="/pmt" className="text-xs font-semibold text-navy-600 hover:text-navy-900 hover:underline">
                   View all →
                 </Link>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-xs">
                   <thead>
-                    <tr className="border-b border-neutral-100 text-[10px] uppercase text-navy-400">
-                      <th className="text-left py-1.5 font-semibold">Project Manager</th>
-                      <th className="text-right py-1.5 font-semibold">Total</th>
-                      <th className="text-right py-1.5 font-semibold text-emerald-700">On Track</th>
-                      <th className="text-right py-1.5 font-semibold text-amber-700">Delayed</th>
-                      <th className="text-right py-1.5 font-semibold text-red-700">Overdue</th>
-                      <th className="text-right py-1.5 font-semibold text-slate-600">Closed</th>
+                    <tr className="text-[10px] uppercase tracking-wider text-navy-400 border-b border-neutral-100">
+                      <th className="text-left py-2 font-semibold">Project Manager</th>
+                      <th className="text-right py-2 font-semibold">Total</th>
+                      <th className="text-right py-2 font-semibold text-emerald-700">On Track</th>
+                      <th className="text-right py-2 font-semibold text-amber-700">Delayed</th>
+                      <th className="text-right py-2 font-semibold text-red-700">Overdue</th>
+                      <th className="text-right py-2 font-semibold text-slate-600">Closed</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-neutral-100">
                     {executiveKpis.pmHealth.map((pm) => (
-                      <tr key={pm.pmName} className="hover:bg-neutral-50/70">
-                        <td className="py-1.5 font-medium text-navy-900 truncate max-w-[180px]">{pm.pmName}</td>
-                        <td className="py-1.5 text-right font-semibold">{pm.total}</td>
-                        <td className="py-1.5 text-right text-emerald-700">{pm.on_track}</td>
-                        <td className="py-1.5 text-right text-amber-700">{pm.delayed}</td>
-                        <td className="py-1.5 text-right font-bold text-red-600">{pm.overdue}</td>
-                        <td className="py-1.5 text-right text-slate-500">{pm.closed}</td>
+                      <tr key={pm.pmName} className="hover:bg-navy-50/40 transition-colors">
+                        <td className="py-2.5 font-semibold text-navy-900 truncate max-w-[180px]">{pm.pmName}</td>
+                        <td className="py-2.5 text-right font-bold tabular-nums text-navy-800">{pm.total}</td>
+                        <td className="py-2.5 text-right tabular-nums">
+                          {pm.on_track > 0 ? (
+                            <span className="inline-flex items-center justify-center min-w-[22px] px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-semibold">{pm.on_track}</span>
+                          ) : <span className="text-navy-300">0</span>}
+                        </td>
+                        <td className="py-2.5 text-right tabular-nums">
+                          {pm.delayed > 0 ? (
+                            <span className="inline-flex items-center justify-center min-w-[22px] px-1.5 py-0.5 rounded-full bg-amber-50 text-amber-700 font-semibold">{pm.delayed}</span>
+                          ) : <span className="text-navy-300">0</span>}
+                        </td>
+                        <td className="py-2.5 text-right tabular-nums">
+                          {pm.overdue > 0 ? (
+                            <span className="inline-flex items-center justify-center min-w-[22px] px-1.5 py-0.5 rounded-full bg-red-50 text-red-700 font-bold">{pm.overdue}</span>
+                          ) : <span className="text-navy-300">0</span>}
+                        </td>
+                        <td className="py-2.5 text-right tabular-nums text-slate-500">{pm.closed}</td>
                       </tr>
                     ))}
                   </tbody>
