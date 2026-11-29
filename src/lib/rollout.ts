@@ -49,5 +49,5 @@ export function matchesPrefix(pathname: string, prefixes: readonly string[]): bo
 export function homeFor(role: AppRole | string | null | undefined): string {
   if (role === "client") return "/portal";
   if (isPhase1Restricted(role)) return "/my-projects";
-  return "/pmt";
+  return "/pmt/dashboard";
 }

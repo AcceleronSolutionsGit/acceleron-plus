@@ -1,9 +1,10 @@
 import React from "react";
 import { DashboardClient } from "./DashboardClient";
-import { projectDb, itsmDb } from "@/lib/db";
+import { projectDb, itsmDb, identityDb } from "@/lib/db";
 import { mapProjectRow } from "@/lib/row-mapper";
 import { getSession, projectsManagedBy } from "@/lib/auth";
 import { canSeeProjectFinancials, redactProjectFinancials } from "@/lib/permissions";
+import { computeProjectHealth, computeIncompleteReasons } from "@/lib/project-health";
 
 export const metadata = {
   title: "PM Dashboard | PMT",
@@ -176,6 +177,134 @@ export default async function PMTDashboardPage() {
     value,
   }));
 
+  // 5. Executive KPIs: Health, Group/Non-Group, Company Health, PM Health, AMS, Incomplete Info, Inactive Users
+  const allProjectRows = await projectDb("projects")
+    .whereNot("status", "scrapped")
+    .orderBy("created_at", "desc")
+    .catch(() => []);
+  const fullProjects = allProjectRows.map((r: any) => mapProjectRow(r));
+  const scopedFull = isAdmin ? fullProjects : fullProjects.filter((p) => managed.has(p.id));
+  const scopedIds = scopedFull.map((p) => p.id);
+
+  const [teamStatsRows, invStatsRows, amsTicketRows] = scopedIds.length > 0
+    ? await Promise.all([
+        projectDb("project_team_members")
+          .whereIn("project_id", scopedIds)
+          .andWhere(function () {
+            this.where("is_active", true).orWhereNull("is_active");
+          })
+          .select("project_id", "role_in_project", "allocation_percent")
+          .catch(() => []),
+        projectDb("project_invoices")
+          .whereIn("project_id", scopedIds)
+          .select("project_id")
+          .count("id as cnt")
+          .groupBy("project_id")
+          .catch(() => []),
+        itsmDb("tickets")
+          .whereIn("project_id", scopedIds)
+          .select("project_id")
+          .count("id as cnt")
+          .groupBy("project_id")
+          .catch(() => []),
+      ])
+    : [[], [], []];
+
+  const invMap = new Map<string, number>();
+  for (const r of invStatsRows as any[]) invMap.set(String(r.project_id), Number(r.cnt ?? 0));
+  const tktMap = new Map<string, number>();
+  for (const r of amsTicketRows as any[]) tktMap.set(String(r.project_id), Number(r.cnt ?? 0));
+  const tmMap = new Map<string, { nonPm: number; unsetAlloc: number }>();
+  for (const r of teamStatsRows as any[]) {
+    const pid = String(r.project_id);
+    const roleStr = String(r.role_in_project ?? "").toLowerCase();
+    const isPmRole = roleStr.includes("project manager") || roleStr === "pm";
+    const cur = tmMap.get(pid) ?? { nonPm: 0, unsetAlloc: 0 };
+    if (!isPmRole) cur.nonPm += 1;
+    if (r.allocation_percent == null || Number(r.allocation_percent) <= 0) cur.unsetAlloc += 1;
+    tmMap.set(pid, cur);
+  }
+
+  const healthCounts = { on_track: 0, delayed: 0, overdue: 0, closed: 0 };
+  const classCounts = { group: 0, non_group: 0 };
+  const companyHealthMap = new Map<string, { company: string; total: number; overdue: number; delayed: number; on_track: number; closed: number }>();
+  const pmHealthMap = new Map<string, { pmName: string; total: number; overdue: number; delayed: number; on_track: number; closed: number }>();
+  let amsCount = 0;
+  let amsTickets = 0;
+  let amsBilling = 0;
+  let incompleteCount = 0;
+
+  for (const p of scopedFull) {
+    const h = computeProjectHealth(p);
+    if (h === "on_track" || h === "delayed" || h === "overdue" || h === "closed") {
+      healthCounts[h] += 1;
+    }
+    if (p.classification === "group") classCounts.group += 1;
+    else classCounts.non_group += 1;
+
+    const comp = p.clientCompanyName || "Internal";
+    const cEntry = companyHealthMap.get(comp) ?? { company: comp, total: 0, overdue: 0, delayed: 0, on_track: 0, closed: 0 };
+    cEntry.total += 1;
+    if (h === "on_track" || h === "delayed" || h === "overdue" || h === "closed") cEntry[h] += 1;
+    companyHealthMap.set(comp, cEntry);
+
+    const pmName = p.projectManager?.fullName || "Unassigned";
+    const pEntry = pmHealthMap.get(pmName) ?? { pmName, total: 0, overdue: 0, delayed: 0, on_track: 0, closed: 0 };
+    pEntry.total += 1;
+    if (h === "on_track" || h === "delayed" || h === "overdue" || h === "closed") pEntry[h] += 1;
+    pmHealthMap.set(pmName, pEntry);
+
+    if (p.isAms) {
+      amsCount += 1;
+      amsTickets += tktMap.get(p.id) ?? 0;
+      amsBilling += Number(p.budgetInr ?? 0);
+    }
+
+    const tStats = tmMap.get(p.id) ?? { nonPm: 0, unsetAlloc: 0 };
+    const inc = computeIncompleteReasons({
+      budgetInr: p.budgetInr != null ? Number(p.budgetInr) : null,
+      salesOrderNumber: p.zohoSalesOrderRef,
+      targetMarginPercent: p.targetMarginPercent,
+      targetCostInr: p.targetCostInr,
+      nonPmMemberCount: tStats.nonPm,
+      unsetAllocationCount: tStats.unsetAlloc,
+      invoiceCount: invMap.get(p.id) ?? 0,
+    });
+    if (inc.length > 0) incompleteCount += 1;
+  }
+
+  // Inactive / never logged-in users (Admin only)
+  let inactiveUsers: Array<{ id: string; fullName: string; email: string; lastLoginAt: string | null }> = [];
+  if (isAdmin) {
+    const cutoff = new Date();
+    cutoff.setDate(cutoff.getDate() - 30);
+    const userRows = await identityDb("users")
+      .where("is_active", true)
+      .andWhere(function () {
+        this.whereNull("last_login_at").orWhere("last_login_at", "<", cutoff.toISOString());
+      })
+      .select("id", "full_name", "email", "last_login_at")
+      .orderByRaw("last_login_at ASC NULLS FIRST")
+      .limit(50)
+      .catch(() => []);
+    inactiveUsers = (userRows as any[]).map((u) => ({
+      id: String(u.id),
+      fullName: String(u.full_name || "Unknown"),
+      email: String(u.email || ""),
+      lastLoginAt: u.last_login_at ? new Date(u.last_login_at).toISOString().slice(0, 10) : null,
+    }));
+  }
+
+  const executiveKpis = {
+    healthCounts,
+    classCounts,
+    companyHealth: [...companyHealthMap.values()].sort((a, b) => b.overdue - a.overdue || b.total - a.total).slice(0, 10),
+    pmHealth: [...pmHealthMap.values()].sort((a, b) => b.overdue - a.overdue || b.total - a.total).slice(0, 10),
+    ams: { count: amsCount, tickets: amsTickets, billing: amsBilling },
+    incompleteCount,
+    inactiveUsers,
+  };
+
   return (
     <DashboardClient
       projects={projects}
@@ -187,6 +316,7 @@ export default async function PMTDashboardPage() {
       ticketPriorityBreakdown={ticketPriorityBreakdown}
       projectStatusCounts={projectStatusCounts}
       userRole={viewer?.role ?? "member"}
+      executiveKpis={executiveKpis}
     />
   );
 }

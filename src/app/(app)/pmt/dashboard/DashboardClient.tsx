@@ -48,6 +48,7 @@ export function DashboardClient({
   ticketPriorityBreakdown = [],
   projectStatusCounts = [],
   userRole,
+  executiveKpis,
 }: {
   projects: any[];
   milestones: any[];
@@ -59,6 +60,15 @@ export function DashboardClient({
   ticketPriorityBreakdown?: { name: string; value: number }[];
   projectStatusCounts?: ProjectStatusCount[];
   userRole: string;
+  executiveKpis?: {
+    healthCounts: { on_track: number; delayed: number; overdue: number; closed: number };
+    classCounts: { group: number; non_group: number };
+    companyHealth: Array<{ company: string; total: number; overdue: number; delayed: number; on_track: number; closed: number }>;
+    pmHealth: Array<{ pmName: string; total: number; overdue: number; delayed: number; on_track: number; closed: number }>;
+    ams: { count: number; tickets: number; billing: number };
+    incompleteCount: number;
+    inactiveUsers: Array<{ id: string; fullName: string; email: string; lastLoginAt: string | null }>;
+  };
 }) {
   const scopeNote = financeScope === "all" ? "All active projects" : "Projects you manage";
   const activeCount = projects.filter(p => p.status === "active").length;
@@ -88,6 +98,146 @@ export function DashboardClient({
         subtitle="High-level view of active projects, delivery timeline, and portfolio burn rates"
         userRole={userRole}
       />
+
+      {/* Executive KPIs: Health, Group/Non-Group, AMS, Incomplete Info */}
+      {executiveKpis && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+            <StatCard label="On Track" value={executiveKpis.healthCounts.on_track} tone="positive" />
+            <StatCard label="Delayed" value={executiveKpis.healthCounts.delayed} tone="warning" />
+            <StatCard label="Overdue" value={executiveKpis.healthCounts.overdue} tone="critical" />
+            <StatCard label="Closed" value={executiveKpis.healthCounts.closed} tone="default" />
+            <Link href="/pmt?view=ams" className="block">
+              <StatCard
+                label="AMS Projects"
+                value={executiveKpis.ams.count}
+                hint={`${executiveKpis.ams.tickets} tickets`}
+                tone="default"
+              />
+            </Link>
+            <Link href="/pmt?view=incomplete" className="block">
+              <StatCard
+                label="Incomplete Info"
+                value={executiveKpis.incompleteCount}
+                hint="Click to review"
+                tone={executiveKpis.incompleteCount > 0 ? "warning" : "positive"}
+              />
+            </Link>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {/* Company-wise Health */}
+            <div className="bg-white rounded-xl border border-navy-900/10 p-4 shadow-2xs">
+              <div className="flex items-center justify-between mb-3">
+                <h3 className="text-sm font-bold text-navy-900">Company-wise Project Health</h3>
+                <span className="text-[11px] text-navy-500">
+                  Group: {executiveKpis.classCounts.group} · Non-Group: {executiveKpis.classCounts.non_group}
+                </span>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="border-b border-neutral-100 text-[10px] uppercase text-navy-400">
+                      <th className="text-left py-1.5 font-semibold">Company</th>
+                      <th className="text-right py-1.5 font-semibold">Total</th>
+                      <th className="text-right py-1.5 font-semibold text-emerald-700">On Track</th>
+                      <th className="text-right py-1.5 font-semibold text-amber-700">Delayed</th>
+                      <th className="text-right py-1.5 font-semibold text-red-700">Overdue</th>
+                      <th className="text-right py-1.5 font-semibold text-slate-600">Closed</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-neutral-100">
+                    {executiveKpis.companyHealth.map((c) => (
+                      <tr key={c.company} className="hover:bg-neutral-50/70">
+                        <td className="py-1.5 font-medium text-navy-900 truncate max-w-[180px]">{c.company}</td>
+                        <td className="py-1.5 text-right font-semibold">{c.total}</td>
+                        <td className="py-1.5 text-right text-emerald-700">{c.on_track}</td>
+                        <td className="py-1.5 text-right text-amber-700">{c.delayed}</td>
+                        <td className="py-1.5 text-right font-bold text-red-600">{c.overdue}</td>
+                        <td className="py-1.5 text-right text-slate-500">{c.closed}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* PM-wise Health */}
+            <div className="bg-white rounded-xl border border-navy-900/10 p-4 shadow-2xs">
+              <div className="flex items-center justify-between mb-3">
+                <h3 className="text-sm font-bold text-navy-900">PM-wise Project Health</h3>
+                <Link href="/pmt" className="text-[11px] font-semibold text-navy-600 hover:underline">
+                  View all →
+                </Link>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="border-b border-neutral-100 text-[10px] uppercase text-navy-400">
+                      <th className="text-left py-1.5 font-semibold">Project Manager</th>
+                      <th className="text-right py-1.5 font-semibold">Total</th>
+                      <th className="text-right py-1.5 font-semibold text-emerald-700">On Track</th>
+                      <th className="text-right py-1.5 font-semibold text-amber-700">Delayed</th>
+                      <th className="text-right py-1.5 font-semibold text-red-700">Overdue</th>
+                      <th className="text-right py-1.5 font-semibold text-slate-600">Closed</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-neutral-100">
+                    {executiveKpis.pmHealth.map((pm) => (
+                      <tr key={pm.pmName} className="hover:bg-neutral-50/70">
+                        <td className="py-1.5 font-medium text-navy-900 truncate max-w-[180px]">{pm.pmName}</td>
+                        <td className="py-1.5 text-right font-semibold">{pm.total}</td>
+                        <td className="py-1.5 text-right text-emerald-700">{pm.on_track}</td>
+                        <td className="py-1.5 text-right text-amber-700">{pm.delayed}</td>
+                        <td className="py-1.5 text-right font-bold text-red-600">{pm.overdue}</td>
+                        <td className="py-1.5 text-right text-slate-500">{pm.closed}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          {/* Inactive / Never Logged-in Users */}
+          {userRole === "admin" && executiveKpis.inactiveUsers.length > 0 && (
+            <div className="bg-white rounded-xl border border-navy-900/10 p-4 shadow-2xs">
+              <div className="flex items-center justify-between mb-3">
+                <div>
+                  <h3 className="text-sm font-bold text-navy-900">
+                    Users Not Logged In (30+ Days or Never)
+                  </h3>
+                  <p className="text-[11px] text-navy-500">
+                    Active accounts that have never signed in or have not logged in within the last 30 days.
+                  </p>
+                </div>
+                <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800">
+                  {executiveKpis.inactiveUsers.length} users
+                </span>
+              </div>
+              <div className="max-h-56 overflow-y-auto divide-y divide-neutral-100">
+                {executiveKpis.inactiveUsers.map((u) => (
+                  <div key={u.id} className="flex items-center justify-between py-2 text-xs gap-3">
+                    <div className="min-w-0">
+                      <span className="font-semibold text-navy-900">{u.fullName}</span>
+                      <span className="text-navy-400 ml-2 truncate">{u.email}</span>
+                    </div>
+                    <span
+                      className={
+                        u.lastLoginAt
+                          ? "text-[11px] font-medium text-amber-700 bg-amber-50 px-2 py-0.5 rounded shrink-0"
+                          : "text-[11px] font-semibold text-red-700 bg-red-50 px-2 py-0.5 rounded shrink-0"
+                      }
+                    >
+                      {u.lastLoginAt ? `Last: ${u.lastLoginAt}` : "Never logged in"}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* ── KPI Cards with color-coded top accents ───────────────── */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">

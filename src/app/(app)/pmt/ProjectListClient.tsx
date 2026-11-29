@@ -10,8 +10,9 @@ import React, {
   useState,
 } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import type { AppRole, Project, ProjectManagerRef } from "@/lib/types";
+import { computeProjectHealth, HEALTH_META, type ProjectHealth } from "@/lib/project-health";
 import { Button } from "@/components/ui/Button";
 import { CodeChip, ColorBadge } from "@/components/ui/Badge";
 import { Avatar, AvatarStack } from "@/components/ui/Avatar";
@@ -158,10 +159,11 @@ interface Filters {
   client: string;
   manager: string; // "all" | "none" | a manager key
   margin: string; // "all" | "green" | "yellow" | "orange" | "red"
+  health: string;
   sort: SortKey;
 }
 
-const DEFAULT_FILTERS: Filters = { q: "", status: "all", phase: "all", category: "all", projectType: "all", classification: "all", client: "all", manager: "all", margin: "all", sort: "recent" };
+const DEFAULT_FILTERS: Filters = { q: "", status: "all", phase: "all", category: "all", projectType: "all", classification: "all", client: "all", manager: "all", margin: "all", health: "all", sort: "recent" };
 const FILTER_STORAGE_KEY = "pmt.projects.filters.v1";
 const PAGE_SIZE_OPTIONS = [10, 25, 50, 100];
 const DEFAULT_PAGE_SIZE = 25;
@@ -254,9 +256,24 @@ export function ProjectListClient({
   subtitle?: string;
 }) {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const canManagePMs = userRole === "admin";
 
-  const [projects, setProjects] = useState<Project[]>(initialProjects);
+  type EnrichedProject = Project & {
+    health?: ProjectHealth;
+    incompleteReasons?: string[];
+    ticketCount?: number;
+    msrCount?: number;
+  };
+
+  const initialView = searchParams.get("view");
+  const [section, setSection] = useState<"projects" | "ams" | "incomplete">(
+    initialView === "ams" ? "ams" : initialView === "incomplete" ? "incomplete" : "projects"
+  );
+  const [projects, setProjects] = useState<EnrichedProject[]>(initialProjects);
+  const [showTransferAms, setShowTransferAms] = useState(false);
+  const [transferSelected, setTransferSelected] = useState<Set<string>>(new Set());
+  const [transferBusy, setTransferBusy] = useState(false);
   const [filters, setFilters] = useState<Filters>(DEFAULT_FILTERS);
   const [restored, setRestored] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
@@ -273,6 +290,15 @@ export function ProjectListClient({
     setFilters(readStoredFilters());
     setRestored(true);
     prefetchPeople();
+    // Fetch enriched project metadata (health, incompleteReasons, AMS ticket/MSR counts)
+    fetch("/api/pmt/projects")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.projects && Array.isArray(d.projects)) {
+          setProjects(d.projects);
+        }
+      })
+      .catch(() => {});
   }, []);
   useEffect(() => {
     if (!restored) return;
@@ -342,15 +368,34 @@ export function ProjectListClient({
   }, [projects, today]);
 
   // ── Filter + sort ─────────────────────────────────────────────
+  const sectionCounts = useMemo(() => {
+    let projCount = 0;
+    let amsCount = 0;
+    let incompleteCount = 0;
+    for (const p of projects) {
+      if (p.isAms) amsCount += 1;
+      else projCount += 1;
+      if ((p.incompleteReasons?.length ?? 0) > 0) incompleteCount += 1;
+    }
+    return { projCount, amsCount, incompleteCount };
+  }, [projects]);
+
   const filtered = useMemo(() => {
     const terms = deferredQuery.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const list = projects.filter((p) => {
+      if (section === "projects" && p.isAms) return false;
+      if (section === "ams" && !p.isAms) return false;
+      if (section === "incomplete" && (p.incompleteReasons?.length ?? 0) === 0) return false;
       if (filters.status !== "all" && !STATUS_GROUPS[filters.status].includes(p.status)) return false;
       if (filters.phase !== "all" && (p.currentPhase || "Discovery") !== filters.phase) return false;
       if (filters.category !== "all" && (p.category || "Uncategorized").toLowerCase() !== filters.category.toLowerCase()) return false;
       if (filters.projectType !== "all" && (p.projectType || "").toLowerCase() !== filters.projectType.toLowerCase()) return false;
       if (filters.classification !== "all" && (p.classification || "non_group") !== filters.classification) return false;
       if (filters.client !== "all" && (p.clientCompanyName || "Internal") !== filters.client) return false;
+      if (filters.health !== "all") {
+        const h = p.health ?? computeProjectHealth(p);
+        if (h !== filters.health) return false;
+      }
       if (filters.margin !== "all") {
         const info = getMarginColorInfo(p.targetMarginPercent);
         if (info.tier !== filters.margin) return false;
@@ -723,8 +768,76 @@ export function ProjectListClient({
               { value: "red", label: "🔴 Red (<5%)" },
             ]}
           />
+          <Combobox
+            className="w-[140px] xl:w-[155px]"
+            value={filters.health}
+            onChange={(v) => update("health", v)}
+            placeholder="All health"
+            searchThreshold={99}
+            options={[
+              { value: "all", label: "All health" },
+              { value: "on_track", label: "🟢 On Track" },
+              { value: "delayed", label: "🟡 Delayed" },
+              { value: "overdue", label: "🔴 Overdue" },
+              { value: "closed", label: "⚫ Closed" },
+            ]}
+          />
         </div>
         </div>
+      </div>
+
+      {/* ── Section Switcher: Projects | AMS | Incomplete Info ── */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex items-center rounded-xl bg-neutral-100 p-1 gap-1">
+          {(
+            [
+              { id: "projects", label: "Projects", count: sectionCounts.projCount },
+              { id: "ams", label: "AMS", count: sectionCounts.amsCount },
+              { id: "incomplete", label: "Incomplete Info", count: sectionCounts.incompleteCount },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => {
+                setSection(tab.id);
+                setCurrentPage(1);
+              }}
+              className={cn(
+                "px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer flex items-center gap-1.5",
+                section === tab.id
+                  ? "bg-navy-900 text-white shadow-xs"
+                  : "text-navy-600 hover:text-navy-900 hover:bg-white/70"
+              )}
+            >
+              <span>{tab.label}</span>
+              <span
+                className={cn(
+                  "px-1.5 py-0.2 rounded-full text-[10px] font-bold tabular-nums",
+                  section === tab.id
+                    ? "bg-white/20 text-white"
+                    : tab.id === "incomplete" && tab.count > 0
+                    ? "bg-amber-100 text-amber-800"
+                    : "bg-navy-900/10 text-navy-700"
+                )}
+              >
+                {tab.count}
+              </span>
+            </button>
+          ))}
+        </div>
+
+        {canManagePMs && (
+          <Button
+            variant="secondary"
+            onClick={() => {
+              setTransferSelected(new Set());
+              setShowTransferAms(true);
+            }}
+          >
+            Transfer to AMS
+          </Button>
+        )}
       </div>
 
       {/* ── Result line ── */}
@@ -983,6 +1096,104 @@ export function ProjectListClient({
           <ManagersEditor project={editingProject} onCancel={closeManagers} onSave={saveManagers} />
         )}
       </DropdownPanel>
+
+      {/* ── Transfer to AMS Modal ── */}
+      {showTransferAms && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-navy-950/50 backdrop-blur-xs p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-navy-900/10 space-y-4">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h2 className="text-lg font-bold text-navy-900">Transfer Projects to AMS</h2>
+                <p className="text-xs text-navy-500 mt-0.5">
+                  Select existing projects to move into the AMS section (MSR, Tickets, Billing).
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowTransferAms(false)}
+                className="text-navy-400 hover:text-navy-700 text-sm font-semibold cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="max-h-72 overflow-y-auto divide-y divide-neutral-100 border border-neutral-200 rounded-xl">
+              {projects
+                .filter((p) => !p.isAms)
+                .map((p) => {
+                  const checked = transferSelected.has(p.id);
+                  return (
+                    <label
+                      key={p.id}
+                      className="flex items-center gap-3 px-3 py-2.5 hover:bg-neutral-50 cursor-pointer text-xs"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(e) => {
+                          setTransferSelected((prev) => {
+                            const next = new Set(prev);
+                            if (e.target.checked) next.add(p.id);
+                            else next.delete(p.id);
+                            return next;
+                          });
+                        }}
+                        className="rounded border-neutral-300"
+                      />
+                      <span className="font-mono text-[11px] font-semibold text-navy-600 shrink-0">
+                        {p.code}
+                      </span>
+                      <span className="font-medium text-navy-900 truncate flex-1">{p.name}</span>
+                      <span className="text-[11px] text-navy-400 shrink-0">
+                        {p.clientCompanyName || "Internal"}
+                      </span>
+                    </label>
+                  );
+                })}
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-neutral-100">
+              <Button variant="secondary" onClick={() => setShowTransferAms(false)}>
+                Cancel
+              </Button>
+              <Button
+                variant="primary"
+                disabled={transferSelected.size === 0 || transferBusy}
+                loading={transferBusy}
+                onClick={async () => {
+                  setTransferBusy(true);
+                  try {
+                    const res = await fetch("/api/pmt/projects/ams", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({
+                        projectIds: Array.from(transferSelected),
+                        isAms: true,
+                      }),
+                    });
+                    if (res.ok) {
+                      setProjects((prev) =>
+                        prev.map((p) =>
+                          transferSelected.has(p.id) ? { ...p, isAms: true } : p
+                        )
+                      );
+                      toast.success(`Transferred ${transferSelected.size} project(s) to AMS.`);
+                      setShowTransferAms(false);
+                      setSection("ams");
+                    } else {
+                      toast.error("Failed to transfer projects to AMS.");
+                    }
+                  } finally {
+                    setTransferBusy(false);
+                  }
+                }}
+              >
+                Transfer {transferSelected.size > 0 ? `(${transferSelected.size})` : ""} to AMS
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <Toaster />
     </div>

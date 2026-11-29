@@ -97,6 +97,7 @@ export interface Project {
   category?: string;
   projectType?: string | null;
   classification?: 'group' | 'non_group';
+  isAms?: boolean;
   overheadPercent?: number;
   targetMarginPercent?: number | null;
   targetCostInr?: number | null;

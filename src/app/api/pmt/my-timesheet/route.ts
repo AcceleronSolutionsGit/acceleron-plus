@@ -72,7 +72,7 @@ export async function GET(req: Request) {
       .andWhere(function () {
         this.where("m.is_active", true).orWhereNull("m.is_active");
       })
-      .whereNot("p.status", "cancelled")
+      .whereNotIn("p.status", ["cancelled", "closed"])
       .select(
         "p.id",
         "p.code",
@@ -210,6 +210,22 @@ export async function POST(req: Request) {
     }
 
     const wbsItemId = String(body.wbsItemId ?? "").trim() || null;
+    const projectRow = await projectDb("projects")
+      .where("id", projectId)
+      .select("status")
+      .first();
+    if (!projectRow) {
+      return validationError(["Project not found."]);
+    }
+    if (projectRow.status === "closed" || projectRow.status === "cancelled") {
+      return NextResponse.json(
+        {
+          success: false,
+          error: `Timesheet filling is disabled because this project is ${projectRow.status}.`,
+        },
+        { status: 422 }
+      );
+    }
     if (wbsItemId) {
       const belongs = await projectDb("wbs_items")
         .where({ id: wbsItemId, project_id: projectId })

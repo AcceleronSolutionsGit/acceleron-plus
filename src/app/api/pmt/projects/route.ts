@@ -5,6 +5,7 @@ import { requireSession, requireCapabilityGlobally, projectsManagedBy } from "@/
 import { notifyAsync, events } from "@/lib/notifications";
 import { canSeeProjectFinancials, redactProjectFinancials } from "@/lib/permissions";
 import { setProjectManagers, ManagerInputError } from "@/lib/project-managers";
+import { computeProjectHealth, computeIncompleteReasons } from "@/lib/project-health";
 
 export async function GET() {
   try {
@@ -22,9 +23,87 @@ export async function GET() {
     const managed = await projectsManagedBy(auth.session.userId, isDmOrPm);
     const isAdmin = auth.session.role === "admin" || Boolean(auth.session.additionalRoles?.includes("admin"));
     const targetProjects = isAdmin ? projects : projects.filter((p) => managed.has(p.id));
-    const visible = targetProjects.map((project) =>
-      canSeeProjectFinancials(viewer, project, managed) ? project : redactProjectFinancials(project)
-    );
+
+    // Enrich with health, completeness, AMS ticket/MSR counts
+    const targetIds = targetProjects.map((p) => p.id);
+    const [teamRows, invoiceRows, docRows, ticketRows] = targetIds.length > 0
+      ? await Promise.all([
+          projectDb("project_team_members")
+            .whereIn("project_id", targetIds)
+            .andWhere(function () {
+              this.where("is_active", true).orWhereNull("is_active");
+            })
+            .select("project_id", "user_id", "role_in_project", "allocation_percent")
+            .catch(() => []),
+          projectDb("project_invoices")
+            .whereIn("project_id", targetIds)
+            .select("project_id")
+            .count("id as cnt")
+            .groupBy("project_id")
+            .catch(() => []),
+          projectDb("project_documents")
+            .whereIn("project_id", targetIds)
+            .select("project_id")
+            .count("id as cnt")
+            .groupBy("project_id")
+            .catch(() => []),
+          itsmDb("tickets")
+            .whereIn("project_id", targetIds)
+            .select("project_id")
+            .count("id as cnt")
+            .groupBy("project_id")
+            .catch(() => []),
+        ])
+      : [[], [], [], []];
+
+    const invCountMap = new Map<string, number>();
+    for (const r of invoiceRows as Record<string, unknown>[]) {
+      invCountMap.set(String(r.project_id), Number(r.cnt ?? 0));
+    }
+    const docCountMap = new Map<string, number>();
+    for (const r of docRows as Record<string, unknown>[]) {
+      docCountMap.set(String(r.project_id), Number(r.cnt ?? 0));
+    }
+    const ticketCountMap = new Map<string, number>();
+    for (const r of ticketRows as Record<string, unknown>[]) {
+      ticketCountMap.set(String(r.project_id), Number(r.cnt ?? 0));
+    }
+    const teamStatsMap = new Map<string, { nonPm: number; unsetAlloc: number }>();
+    for (const r of teamRows as Record<string, unknown>[]) {
+      const pid = String(r.project_id);
+      const roleStr = String(r.role_in_project ?? "").toLowerCase();
+      const isPmRole = roleStr.includes("project manager") || roleStr === "pm";
+      const cur = teamStatsMap.get(pid) ?? { nonPm: 0, unsetAlloc: 0 };
+      if (!isPmRole) cur.nonPm += 1;
+      if (r.allocation_percent == null || Number(r.allocation_percent) <= 0) {
+        cur.unsetAlloc += 1;
+      }
+      teamStatsMap.set(pid, cur);
+    }
+
+    const visible = targetProjects.map((project) => {
+      const base = canSeeProjectFinancials(viewer, project, managed)
+        ? project
+        : redactProjectFinancials(project);
+      const tStats = teamStatsMap.get(project.id) ?? { nonPm: 0, unsetAlloc: 0 };
+      const health = computeProjectHealth(project);
+      const incompleteReasons = computeIncompleteReasons({
+        budgetInr: project.budgetInr != null ? Number(project.budgetInr) : null,
+        salesOrderNumber: project.zohoSalesOrderRef,
+        targetMarginPercent: project.targetMarginPercent,
+        targetCostInr: project.targetCostInr,
+        nonPmMemberCount: tStats.nonPm,
+        unsetAllocationCount: tStats.unsetAlloc,
+        invoiceCount: invCountMap.get(project.id) ?? 0,
+      });
+      return {
+        ...base,
+        health,
+        incompleteReasons,
+        ticketCount: ticketCountMap.get(project.id) ?? 0,
+        msrCount: docCountMap.get(project.id) ?? 0,
+      };
+    });
     return NextResponse.json({ projects: visible }, { status: 200 });
   } catch (error) {
     console.error("Failed to fetch projects:", error);
