@@ -120,6 +120,7 @@ export function ProjectDetailClient({
   const [currentPhase, setCurrentPhase] = useState(project.currentPhase || "Discovery");
   const [isUpdatingPhase, setIsUpdatingPhase] = useState(false);
   const [phaseSyncSuccess, setPhaseSyncSuccess] = useState(false);
+  const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
 
   // Sync state whenever props update from server component revalidation
   useEffect(() => {
@@ -188,6 +189,42 @@ export function ProjectDetailClient({
       alert("Failed to update phase due to network error.");
     } finally {
       setIsUpdatingPhase(false);
+    }
+  };
+
+  const PROJECT_STATUSES = [
+    { value: "initiated", label: "Initiated" },
+    { value: "planning", label: "Planning" },
+    { value: "active", label: "Active" },
+    { value: "on_hold", label: "On Hold" },
+    { value: "closed", label: "Closed" },
+    { value: "cancelled", label: "Cancelled" },
+  ] as const;
+
+  const handleStatusChange = async (newStatus: string) => {
+    if (newStatus === project.status) return;
+    setIsUpdatingStatus(true);
+    try {
+      const res = await fetch(`/api/pmt/projects/${project.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: newStatus }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.project) {
+          setProject(data.project);
+        } else {
+          setProject((prev) => ({ ...prev, status: newStatus as Project["status"] }));
+        }
+      } else {
+        alert("Failed to update status. Please try again.");
+      }
+    } catch (err) {
+      console.error("Status change error:", err);
+      alert("Failed to update status due to network error.");
+    } finally {
+      setIsUpdatingStatus(false);
     }
   };
 
@@ -278,9 +315,37 @@ export function ProjectDetailClient({
               <h1 className="text-2xl font-bold text-navy-900 font-[family-name:var(--font-league-spartan)]">
                 {cleanProjectName(project.name, project.code)}
               </h1>
-              <ColorBadge colorClass={projectStatusColor(project.status)}>
-                {formatStatus(project.status)}
-              </ColorBadge>
+              {canManage ? (
+                <div className="flex items-center gap-1.5">
+                  <span className="text-xs font-semibold text-neutral-500">Status:</span>
+                  <div className="relative inline-block">
+                    <select
+                      value={project.status}
+                      disabled={isUpdatingStatus}
+                      onChange={(e) => handleStatusChange(e.target.value)}
+                      className={`text-xs font-bold px-3 py-1 rounded-full cursor-pointer focus:outline-none focus:ring-2 focus:ring-blue-500 transition-colors appearance-none pr-7 ${projectStatusColor(
+                        project.status
+                      )}`}
+                    >
+                      {PROJECT_STATUSES.map((s) => (
+                        <option key={s.value} value={s.value} className="bg-white text-navy-900">
+                          {s.label}
+                        </option>
+                      ))}
+                    </select>
+                    <span className="absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none text-[10px] text-current">
+                      ▼
+                    </span>
+                  </div>
+                  {isUpdatingStatus && (
+                    <span className="text-xs text-blue-600 animate-spin">⟳</span>
+                  )}
+                </div>
+              ) : (
+                <ColorBadge colorClass={projectStatusColor(project.status)}>
+                  {formatStatus(project.status)}
+                </ColorBadge>
+              )}
 
               {/* Quick Phase Changer Pill / Dropdown */}
               <div className="flex items-center gap-1.5 pl-2 border-l border-neutral-200">

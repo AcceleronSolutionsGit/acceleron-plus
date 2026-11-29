@@ -226,7 +226,12 @@ function timelineFor(project: Project, today: Date): TimelineInfo {
   if (!end) return { percent: null, label: "No end date", tone: "muted" };
 
   const left = Math.round((end.getTime() - today.getTime()) / day);
-  if (left < 0) return { percent: 100, label: `${-left}d overdue`, tone: "late" };
+  const isClosure = String(project.currentPhase ?? "").toLowerCase() === "closure";
+  if (left < 0) {
+    return isClosure
+      ? { percent: 100, label: "In Closure", tone: "done" }
+      : { percent: 100, label: `${-left}d overdue`, tone: "late" };
+  }
 
   const percent = start
     ? Math.min(100, Math.max(0, ((today.getTime() - start.getTime()) / Math.max(day, end.getTime() - start.getTime())) * 100))

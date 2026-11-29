@@ -39,6 +39,7 @@ export const HEALTH_META: Record<
 export function computeProjectHealth(
   p: {
     status?: string | null;
+    currentPhase?: string | null;
     targetEndDate?: string | null;
     plannedEndDate?: string | null;
   },
@@ -47,6 +48,12 @@ export function computeProjectHealth(
   const status = String(p.status ?? "").toLowerCase();
   if (status === "closed") return "closed";
   if (status === "cancelled") return "cancelled";
+
+  // Projects in Closure phase are wrapping up and should not be marked overdue.
+  const phase = String(p.currentPhase ?? "").toLowerCase();
+  if (phase === "closure") {
+    return status === "on_hold" ? "delayed" : "on_track";
+  }
 
   const today = todayIso ?? new Date().toISOString().slice(0, 10);
   const targetEnd = p.targetEndDate ? String(p.targetEndDate).slice(0, 10) : null;
