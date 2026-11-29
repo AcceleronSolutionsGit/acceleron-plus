@@ -400,7 +400,8 @@ export function ProjectListClient({
         entry.count += 1;
         byManager.set(m.key, entry);
       }
-      if (timelineFor(p, today).tone === "late") overdue += 1;
+      const h = (p as EnrichedProject).health ?? computeProjectHealth(p);
+      if (h === "overdue") overdue += 1;
     }
     return { byGroup, byPhase, byCategory, byProjectType, byManager, clients: clients.size, noManager, overdue };
   }, [projects, today]);
@@ -667,8 +668,8 @@ export function ProjectListClient({
           value={stats.overdue}
           hint={`${stats.byGroup.on_hold} on hold`}
           tone={stats.overdue > 0 ? "critical" : "default"}
-          active={filters.sort === "end"}
-          onClick={() => update("sort", filters.sort === "end" ? "recent" : "end")}
+          active={filters.health === "overdue"}
+          onClick={() => update("health", filters.health === "overdue" ? "all" : "overdue")}
           icon={<><circle cx="9" cy="9" r="6" /><path d="M9 5.5V9l2.2 1.6" /></>}
         />
         <KpiTile
