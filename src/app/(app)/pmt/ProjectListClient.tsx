@@ -536,11 +536,26 @@ export function ProjectListClient({
     [stats]
   );
 
-  const clientNames = useMemo(
-    () =>
-      [...new Set(projects.map((p) => p.clientCompanyName?.trim()).filter((n): n is string => Boolean(n)))].sort(),
-    [projects]
-  );
+  const clientNames = useMemo(() => {
+    const scoped = projects.filter((p) => {
+      if (section === "projects" && p.isAms) return false;
+      if (section === "ams" && !p.isAms) return false;
+      if (section === "incomplete" && (p.incompleteReasons?.length ?? 0) === 0) return false;
+      if (filters.classification !== "all" && (p.classification || "non_group") !== filters.classification) {
+        return false;
+      }
+      return true;
+    });
+    return [
+      ...new Set(scoped.map((p) => p.clientCompanyName?.trim()).filter((n): n is string => Boolean(n))),
+    ].sort();
+  }, [projects, section, filters.classification]);
+
+  useEffect(() => {
+    if (filters.client !== "all" && filters.client !== "Internal" && !clientNames.includes(filters.client)) {
+      setFilters((f) => ({ ...f, client: "all" }));
+    }
+  }, [clientNames, filters.client]);
 
   return (
     <div className="space-y-5">
