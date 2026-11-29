@@ -68,6 +68,7 @@ export function DashboardClient({
     ams: { count: number; tickets: number; billing: number };
     incompleteCount: number;
     inactiveUsers: Array<{ id: string; fullName: string; email: string; lastLoginAt: string | null }>;
+    underUtilisedResources?: Array<{ employeeId: string; fullName: string; department: string | null; totalPercent: number }>;
   };
 }) {
   const scopeNote = financeScope === "all" ? "All active projects" : "Projects you manage";
@@ -230,6 +231,56 @@ export function DashboardClient({
               </div>
             </div>
           </div>
+
+          {/* Under-Utilised Resources (< 100% Allocated) */}
+          {userRole === "admin" && executiveKpis.underUtilisedResources && executiveKpis.underUtilisedResources.length > 0 && (
+            <div className="bg-white rounded-2xl border border-navy-900/10 p-5 shadow-xs">
+              <div className="flex items-center justify-between gap-2 mb-3 pb-3 border-b border-neutral-100">
+                <div>
+                  <h3 className="text-sm font-bold text-navy-900">
+                    Under-Utilised Resources (&lt;100% Allocated)
+                  </h3>
+                  <p className="text-[11px] text-navy-500">
+                    Active employees currently on bench (0%) or partly allocated (&lt;100%) across active projects.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-blue-50 text-blue-700 border border-blue-200">
+                    {executiveKpis.underUtilisedResources.length} resources
+                  </span>
+                  <Link href="/admin/allocations" className="text-xs font-semibold text-navy-600 hover:underline">
+                    Manage allocations →
+                  </Link>
+                </div>
+              </div>
+              <div className="max-h-60 overflow-y-auto divide-y divide-neutral-100">
+                {executiveKpis.underUtilisedResources.map((r) => (
+                  <div key={`${r.employeeId}-${r.fullName}`} className="flex items-center justify-between py-2 text-xs gap-3">
+                    <div className="min-w-0 flex items-center gap-2">
+                      {r.employeeId && (
+                        <span className="font-mono text-[10.5px] font-semibold px-1.5 py-0.5 rounded bg-navy-50 text-navy-700 shrink-0">
+                          {r.employeeId}
+                        </span>
+                      )}
+                      <span className="font-semibold text-navy-900 truncate">{r.fullName}</span>
+                      {r.department && (
+                        <span className="text-navy-400 truncate hidden sm:inline">· {r.department}</span>
+                      )}
+                    </div>
+                    <span
+                      className={
+                        r.totalPercent === 0
+                          ? "text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full shrink-0"
+                          : "text-[11px] font-bold text-blue-700 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded-full shrink-0"
+                      }
+                    >
+                      {r.totalPercent === 0 ? "0% (Bench)" : `${r.totalPercent}% allocated`}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* Inactive / Never Logged-in Users */}
           {userRole === "admin" && executiveKpis.inactiveUsers.length > 0 && (

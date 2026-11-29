@@ -274,26 +274,71 @@ export default async function PMTDashboardPage() {
     if (inc.length > 0) incompleteCount += 1;
   }
 
-  // Inactive / never logged-in users (Admin only)
+  // Inactive / never logged-in users & Under-utilised resources (Admin only)
   let inactiveUsers: Array<{ id: string; fullName: string; email: string; lastLoginAt: string | null }> = [];
+  let underUtilisedResources: Array<{ employeeId: string; fullName: string; department: string | null; totalPercent: number }> = [];
   if (isAdmin) {
     const cutoff = new Date();
     cutoff.setDate(cutoff.getDate() - 30);
-    const userRows = await identityDb("users")
-      .where("is_active", true)
-      .andWhere(function () {
-        this.whereNull("last_login_at").orWhere("last_login_at", "<", cutoff.toISOString());
-      })
-      .select("id", "full_name", "email", "last_login_at")
-      .orderByRaw("last_login_at ASC NULLS FIRST")
-      .limit(50)
-      .catch(() => []);
+    const [userRows, empRows, allocRows] = await Promise.all([
+      identityDb("users")
+        .where("is_active", true)
+        .andWhere(function () {
+          this.whereNull("last_login_at").orWhere("last_login_at", "<", cutoff.toISOString());
+        })
+        .select("id", "full_name", "email", "last_login_at")
+        .orderByRaw("last_login_at ASC NULLS FIRST")
+        .limit(50)
+        .catch(() => []),
+      identityDb("employee_master")
+        .where("is_active", true)
+        .select("employee_id", "full_name", "department")
+        .catch(() => []),
+      projectDb("project_team_members as m")
+        .join("projects as p", "p.id", "m.project_id")
+        .whereNotIn("p.status", ["closed", "cancelled", "scrapped"])
+        .andWhere(function () {
+          this.where("m.is_active", true).orWhereNull("m.is_active");
+        })
+        .select("m.employee_id", "m.user_name", "m.allocation_percent")
+        .catch(() => []),
+    ]);
+
     inactiveUsers = (userRows as any[]).map((u) => ({
       id: String(u.id),
       fullName: String(u.full_name || "Unknown"),
       email: String(u.email || ""),
       lastLoginAt: u.last_login_at ? new Date(u.last_login_at).toISOString().slice(0, 10) : null,
     }));
+
+    const allocByEmp = new Map<string, number>();
+    const allocByName = new Map<string, number>();
+    for (const a of allocRows as any[]) {
+      const pct = Number(a.allocation_percent ?? 0);
+      if (a.employee_id) {
+        const k = String(a.employee_id).trim();
+        allocByEmp.set(k, (allocByEmp.get(k) ?? 0) + pct);
+      }
+      if (a.user_name) {
+        const n = String(a.user_name).trim().toLowerCase();
+        allocByName.set(n, (allocByName.get(n) ?? 0) + pct);
+      }
+    }
+
+    underUtilisedResources = (empRows as any[])
+      .map((e) => {
+        const empId = String(e.employee_id || "").trim();
+        const name = String(e.full_name || "Unknown");
+        const totalPercent = allocByEmp.get(empId) ?? allocByName.get(name.toLowerCase()) ?? 0;
+        return {
+          employeeId: empId,
+          fullName: name,
+          department: e.department ? String(e.department) : null,
+          totalPercent: Math.round(totalPercent),
+        };
+      })
+      .filter((r) => r.totalPercent < 100)
+      .sort((a, b) => a.totalPercent - b.totalPercent || a.fullName.localeCompare(b.fullName));
   }
 
   const executiveKpis = {
@@ -304,6 +349,7 @@ export default async function PMTDashboardPage() {
     ams: { count: amsCount, tickets: amsTickets, billing: amsBilling },
     incompleteCount,
     inactiveUsers,
+    underUtilisedResources,
   };
 
   return (
