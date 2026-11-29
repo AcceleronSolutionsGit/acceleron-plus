@@ -214,7 +214,8 @@ interface TimelineInfo {
 function timelineFor(project: Project, today: Date): TimelineInfo {
   const start = parseISODate(project.startDate);
   const end = parseISODate(project.plannedEndDate);
-  const closed = project.status === "closed" || project.status === "cancelled";
+  const st = String(project.status ?? "").trim().toLowerCase();
+  const closed = st === "closed" || st === "cancelled";
   const day = 86_400_000;
 
   if (closed) return { percent: 100, label: formatStatus(project.status), tone: "done" };

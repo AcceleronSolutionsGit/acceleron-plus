@@ -125,14 +125,22 @@ export default async function PMTMisPage() {
     const totalMilestones = pMilestones.length;
     const completedMilestones = pMilestones.filter((m) => m.status === "completed").length;
 
-    const overdueMilestones = pMilestones.filter((m) => {
-      if (m.status === "completed") return false;
-      if (m.status === "missed") return true;
-      if (m.dueDate) {
-        return new Date(m.dueDate).getTime() < todayStart;
-      }
-      return false;
-    });
+    const isClosedOrCancelled =
+      p.status === "closed" || p.status === "cancelled";
+    const isClosurePhase =
+      String(p.currentPhase ?? "").trim().toLowerCase() === "closure";
+
+    const overdueMilestones =
+      isClosedOrCancelled || isClosurePhase
+        ? []
+        : pMilestones.filter((m) => {
+            if (m.status === "completed") return false;
+            if (m.status === "missed") return true;
+            if (m.dueDate) {
+              return new Date(m.dueDate).getTime() < todayStart;
+            }
+            return false;
+          });
 
     const atRiskMilestones = pMilestones.filter((m) => m.status === "at_risk");
     const upcomingMilestones = pMilestones.filter((m) => {
@@ -179,7 +187,7 @@ export default async function PMTMisPage() {
 
       daysRemaining = Math.round((endMs - todayStart) / 86400000);
 
-      if (p.status !== "closed" && todayStart > endMs) {
+      if (!isClosedOrCancelled && !isClosurePhase && todayStart > endMs) {
         projectDelayDays = Math.round((todayStart - endMs) / 86400000);
       }
     }

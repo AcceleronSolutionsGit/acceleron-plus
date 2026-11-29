@@ -45,12 +45,12 @@ export function computeProjectHealth(
   },
   todayIso?: string
 ): ProjectHealth {
-  const status = String(p.status ?? "").toLowerCase();
+  const status = String(p.status ?? "").trim().toLowerCase();
   if (status === "closed") return "closed";
   if (status === "cancelled") return "cancelled";
 
   // Projects in Closure phase are wrapping up and should not be marked overdue.
-  const phase = String(p.currentPhase ?? "").toLowerCase();
+  const phase = String(p.currentPhase ?? "").trim().toLowerCase();
   if (phase === "closure") {
     return status === "on_hold" ? "delayed" : "on_track";
   }
