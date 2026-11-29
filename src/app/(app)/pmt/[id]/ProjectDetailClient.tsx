@@ -405,6 +405,31 @@ export function ProjectDetailClient({
                 Edit Project
               </Link>
             )}
+            {userRole === "admin" && (
+              <button
+                type="button"
+                onClick={async () => {
+                  const nextAms = !project.isAms;
+                  const res = await fetch("/api/pmt/projects/ams", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ projectId: project.id, isAms: nextAms }),
+                  });
+                  if (res.ok) {
+                    setProject((prev) => ({ ...prev, isAms: nextAms }));
+                    router.refresh();
+                  }
+                }}
+                className={cn(
+                  "inline-flex items-center px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer",
+                  project.isAms
+                    ? "bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100"
+                    : "bg-white text-navy-700 border-navy-200 hover:bg-navy-50"
+                )}
+              >
+                {project.isAms ? "✓ In AMS (Move to Projects)" : "Transfer to AMS"}
+              </button>
+            )}
 
             {/* Scrapping is destructive-adjacent, so it sits apart from
                 the rest and is styled as such. A member never sees it. */}

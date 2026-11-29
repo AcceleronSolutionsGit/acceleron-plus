@@ -274,6 +274,7 @@ export function ProjectListClient({
   const [showTransferAms, setShowTransferAms] = useState(false);
   const [transferSelected, setTransferSelected] = useState<Set<string>>(new Set());
   const [transferBusy, setTransferBusy] = useState(false);
+  const [selectedIncomplete, setSelectedIncomplete] = useState<EnrichedProject | null>(null);
   const [filters, setFilters] = useState<Filters>(DEFAULT_FILTERS);
   const [restored, setRestored] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
@@ -431,7 +432,7 @@ export function ProjectListClient({
         break; // already newest first from the server
     }
     return list;
-  }, [projects, deferredQuery, filters.status, filters.phase, filters.category, filters.classification, filters.client, filters.manager, filters.margin, filters.sort]);
+  }, [projects, section, deferredQuery, filters.status, filters.phase, filters.category, filters.projectType, filters.classification, filters.client, filters.manager, filters.margin, filters.health, filters.sort]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const safeCurrentPage = Math.min(Math.max(1, currentPage), totalPages);
@@ -973,7 +974,10 @@ export function ProjectListClient({
                   flash={flashId === p.id}
                   editing={editingId === p.id}
                   canManagePMs={canManagePMs}
-                  onOpen={openProject}
+                  onOpen={(proj) => {
+                    if (section === "incomplete") setSelectedIncomplete(proj);
+                    else openProject(proj);
+                  }}
                   onPrefetch={prefetchProject}
                   onEditManagers={openManagers}
                 />
@@ -1190,6 +1194,79 @@ export function ProjectListClient({
               >
                 Transfer {transferSelected.size > 0 ? `(${transferSelected.size})` : ""} to AMS
               </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── Missing Info Checklist Modal (Incomplete Info section) ── */}
+      {selectedIncomplete && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-navy-950/50 backdrop-blur-xs p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-navy-900/10 space-y-4">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <span className="font-mono text-[11px] font-semibold px-2 py-0.5 rounded bg-navy-900/6 text-navy-700">
+                  {selectedIncomplete.code}
+                </span>
+                <h2 className="text-base font-bold text-navy-900 mt-1.5">
+                  {cleanProjectName(selectedIncomplete.name, selectedIncomplete.code)}
+                </h2>
+                <p className="text-xs text-navy-500 mt-0.5">
+                  Missing information required for complete project setup:
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedIncomplete(null)}
+                className="text-navy-400 hover:text-navy-700 text-sm font-semibold cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <ul className="space-y-2">
+              {(selectedIncomplete.incompleteReasons ?? []).map((reason) => {
+                const detail =
+                  reason === "No Invoicing Details"
+                    ? "Add a Sales Order number, Order Value (₹), or at least one invoice."
+                    : reason === "No Non-PM Resources"
+                    ? "Allocate team members apart from the Project Manager under Team & Resources."
+                    : reason === "Allocation Not Set"
+                    ? "One or more allocated team members have 0% or unset allocation."
+                    : reason === "No Target Margin"
+                    ? "Set a Target Margin % or Target Cost for margin tracking."
+                    : "Complete this field in project settings.";
+                return (
+                  <li
+                    key={reason}
+                    className="rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-xs"
+                  >
+                    <div className="font-bold text-amber-900 flex items-center gap-1.5">
+                      <span>⚠</span>
+                      <span>{reason}</span>
+                    </div>
+                    <p className="text-amber-800/90 mt-0.5 leading-relaxed">{detail}</p>
+                  </li>
+                );
+              })}
+            </ul>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-neutral-100">
+              <Button variant="secondary" onClick={() => setSelectedIncomplete(null)}>
+                Close
+              </Button>
+              <Link
+                href={`/pmt/${selectedIncomplete.id}/edit`}
+                className="inline-flex items-center px-3.5 py-2 text-xs font-semibold rounded-lg bg-navy-900 text-white hover:bg-navy-800 transition-colors"
+              >
+                Edit Project →
+              </Link>
+              <Link
+                href={`/pmt/${selectedIncomplete.id}`}
+                className="inline-flex items-center px-3.5 py-2 text-xs font-semibold rounded-lg border border-navy-200 text-navy-700 hover:bg-navy-50 transition-colors"
+              >
+                Open Project
+              </Link>
             </div>
           </div>
         </div>
