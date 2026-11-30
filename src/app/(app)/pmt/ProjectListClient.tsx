@@ -298,6 +298,7 @@ export function ProjectListClient({
   const [showTransferAms, setShowTransferAms] = useState(false);
   const [transferSelected, setTransferSelected] = useState<Set<string>>(new Set());
   const [transferBusy, setTransferBusy] = useState(false);
+  const [exportingIncomplete, setExportingIncomplete] = useState<"xlsx" | "csv" | null>(null);
   const [selectedIncomplete, setSelectedIncomplete] = useState<EnrichedProject | null>(null);
   const [filters, setFilters] = useState<Filters>(DEFAULT_FILTERS);
   const [restored, setRestored] = useState(false);
@@ -351,6 +352,43 @@ export function ProjectListClient({
     setFilters((f) => ({ ...f, [key]: value }));
     setCurrentPage(1);
   }, []);
+
+  const exportIncomplete = useCallback(
+    async (format: "xlsx" | "csv") => {
+      setExportingIncomplete(format);
+      try {
+        const params = new URLSearchParams({ format });
+        if (filters.q.trim()) params.set("q", filters.q.trim());
+        if (filters.status !== "all") params.set("status", filters.status);
+        if (filters.phase !== "all") params.set("phase", filters.phase);
+        if (filters.category !== "all") params.set("category", filters.category);
+        if (filters.projectType !== "all") params.set("projectType", filters.projectType);
+        if (filters.classification !== "all") params.set("classification", filters.classification);
+        if (filters.client !== "all") params.set("client", filters.client);
+        if (filters.manager !== "all") params.set("manager", filters.manager);
+        if (filters.margin !== "all") params.set("margin", filters.margin);
+        if (filters.health !== "all") params.set("health", filters.health);
+
+        const res = await fetch(`/api/pmt/projects/incomplete/export?${params.toString()}`);
+        if (!res.ok) {
+          alert("Failed to export incomplete projects.");
+          return;
+        }
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `incomplete_projects_${new Date().toISOString().slice(0, 10)}.${format}`;
+        a.click();
+        URL.revokeObjectURL(url);
+      } catch {
+        alert("Failed to export incomplete projects.");
+      } finally {
+        setExportingIncomplete(null);
+      }
+    },
+    [filters]
+  );
 
   // "/" to search, "n" for a new project.
   useEffect(() => {
@@ -881,17 +919,44 @@ export function ProjectListClient({
           ))}
         </div>
 
-        {canManagePMs && (
-          <Button
-            variant="secondary"
-            onClick={() => {
-              setTransferSelected(new Set());
-              setShowTransferAms(true);
-            }}
-          >
-            Transfer to AMS
-          </Button>
-        )}
+        <div className="flex items-center gap-2 flex-wrap">
+          {section === "incomplete" && (
+            <>
+              <Button
+                variant="secondary"
+                loading={exportingIncomplete === "xlsx"}
+                disabled={exportingIncomplete !== null}
+                onClick={() => void exportIncomplete("xlsx")}
+                title="Download Excel workbook with project details & missing info checklist"
+              >
+                <svg className="h-4 w-4 mr-1.5" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M3.5 13.5v2A1.5 1.5 0 0 0 5 17h10a1.5 1.5 0 0 0 1.5-1.5v-2M10 3.5v9M7 9.5l3 3.5 3-3.5" />
+                </svg>
+                Export Excel
+              </Button>
+              <Button
+                variant="secondary"
+                loading={exportingIncomplete === "csv"}
+                disabled={exportingIncomplete !== null}
+                onClick={() => void exportIncomplete("csv")}
+                title="Download CSV with project details & missing info checklist"
+              >
+                Export CSV
+              </Button>
+            </>
+          )}
+          {canManagePMs && (
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setTransferSelected(new Set());
+                setShowTransferAms(true);
+              }}
+            >
+              Transfer to AMS
+            </Button>
+          )}
+        </div>
       </div>
 
       {/* ── Result line ── */}
