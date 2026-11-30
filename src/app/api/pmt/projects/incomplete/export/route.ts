@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import ExcelJS from "exceljs";
 import { getProjects } from "@/lib/api";
 import { projectDb } from "@/lib/db";
-import { requireSession, projectsManagedBy } from "@/lib/auth";
+import { requireSession, projectsManagedBy, projectsAllocatedTo } from "@/lib/auth";
 import { canSeeProjectFinancials, redactProjectFinancials } from "@/lib/permissions";
 import { computeProjectHealth, computeIncompleteReasons, HEALTH_META } from "@/lib/project-health";
 
@@ -71,11 +71,16 @@ export async function GET(req: Request) {
       auth.session.role === "pm" ||
       auth.session.roleCode === "delivery_manager" ||
       Boolean(auth.session.additionalRoleCodes?.some((c: string) => /delivery.?manager/i.test(c)));
-    const managed = await projectsManagedBy(auth.session.userId, isDmOrPm);
+    const [managed, allocated] = await Promise.all([
+      projectsManagedBy(auth.session.userId, isDmOrPm),
+      projectsAllocatedTo(auth.session.userId),
+    ]);
     const isAdmin =
       auth.session.role === "admin" ||
       Boolean(auth.session.additionalRoles?.includes("admin"));
-    const targetProjects = isAdmin ? projects : projects.filter((p) => managed.has(p.id));
+    const targetProjects = isAdmin
+      ? projects
+      : projects.filter((p) => managed.has(p.id) || allocated.has(p.id));
 
     const targetIds = targetProjects.map((p) => p.id);
     const [teamRows, invoiceRows] =

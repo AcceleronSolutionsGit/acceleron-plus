@@ -7,6 +7,7 @@
 // global sign-out, takes effect immediately rather than after 8 hours.
 // ═══════════════════════════════════════════════════════════════
 
+import { createHash } from "crypto";
 import { cookies } from "next/headers";
 import { cache } from "react";
 import { NextResponse } from "next/server";
@@ -62,46 +63,60 @@ export interface AuthUserRow {
   user_roles?: Array<{ id: string; code: string; name: string }>;
 }
 
+function deterministicUuid(seed: string): string {
+  const hash = createHash("sha256").update(seed).digest("hex");
+  return `${hash.slice(0, 8)}-${hash.slice(8, 12)}-4${hash.slice(13, 16)}-a${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
+}
+
+const ACCELERON_DOMAINS = ["acceleronsolutions.io", "acceleronsolutions.com", "acceleronsolution.io"];
+
 /**
  * Load a user (plus their role code) from identity_db.
  * `roles` is left-joined so a user with no role still resolves.
- * Falls back to `employee_master` by company_email_id -> `darwinbox_ref`
- * when an employee's email changed in Darwinbox before a directory sync.
+ * Falls back to:
+ *  1) `employee_master` by `company_email_id` -> `users.darwinbox_ref` (or auto-provision if missing)
+ *  2) company domain alias/typo match (`.io` / `.com` / `acceleronsolution.io`) for active users
  */
 export async function findAuthUserByEmail(email: string): Promise<AuthUserRow | undefined> {
   const clean = email.trim().toLowerCase();
   if (!clean) return undefined;
 
-  const direct = await identityDb("users as u")
-    .leftJoin("roles as r", "r.id", "u.role_id")
-    .select(
-      "u.*",
-      identityDb.ref("r.code").as("role_code"),
-      identityDb.ref("r.name").as("role_name")
-    )
+  const queryUser = () =>
+    identityDb("users as u")
+      .leftJoin("roles as r", "r.id", "u.role_id")
+      .select(
+        "u.*",
+        identityDb.ref("r.code").as("role_code"),
+        identityDb.ref("r.name").as("role_name")
+      );
+
+  const direct = await queryUser()
     .whereRaw("lower(trim(u.email)) = ?", [clean])
     .orderBy("u.is_active", "desc")
     .first<AuthUserRow | undefined>();
 
   if (direct) return direct;
 
-  // Fallback: match active employee_master.company_email_id -> users.darwinbox_ref
+  // Fallback 1: match active employee_master.company_email_id -> users.darwinbox_ref (or auto-provision)
   try {
     const emp = (await identityDb("employee_master")
       .where("is_active", true)
       .whereRaw("lower(trim(company_email_id)) = ?", [clean])
-      .select("employee_id", "company_email_id")
-      .first()) as { employee_id?: string | null; company_email_id?: string | null } | undefined;
+      .select("employee_id", "company_email_id", "full_name", "mobile_number", "avatar_url")
+      .first()) as
+      | {
+          employee_id?: string | null;
+          company_email_id?: string | null;
+          full_name?: string | null;
+          mobile_number?: string | null;
+          avatar_url?: string | null;
+        }
+      | undefined;
 
     if (emp?.employee_id) {
-      const byRef = await identityDb("users as u")
-        .leftJoin("roles as r", "r.id", "u.role_id")
-        .select(
-          "u.*",
-          identityDb.ref("r.code").as("role_code"),
-          identityDb.ref("r.name").as("role_name")
-        )
-        .where("u.darwinbox_ref", String(emp.employee_id).trim())
+      const empId = String(emp.employee_id).trim();
+      const byRef = await queryUser()
+        .where("u.darwinbox_ref", empId)
         .orderBy("u.is_active", "desc")
         .first<AuthUserRow | undefined>();
 
@@ -116,9 +131,71 @@ export async function findAuthUserByEmail(email: string): Promise<AuthUserRow | 
         }
         return byRef;
       }
+
+      // Active Darwinbox employee with no users row yet — auto-provision as member
+      let defaultRole = await identityDb("roles").where("code", "member").first<{ id: string } | undefined>();
+      if (!defaultRole) {
+        defaultRole = await identityDb("roles").first<{ id: string } | undefined>();
+      }
+      const userId = deterministicUuid(`user_${empId}`);
+      const tenantId = process.env.DEFAULT_TENANT_ID || "10000000-0000-0000-0000-000000000001";
+      const targetEmail = emp.company_email_id ? String(emp.company_email_id).trim() : clean;
+      await identityDb("users")
+        .insert({
+          id: userId,
+          tenant_id: tenantId,
+          email: targetEmail,
+          full_name: emp.full_name ? String(emp.full_name).trim() : targetEmail,
+          darwinbox_ref: empId,
+          role_id: defaultRole?.id ?? null,
+          is_active: true,
+          mobile_phone: emp.mobile_number || null,
+          avatar_url: emp.avatar_url || null,
+          created_at: new Date(),
+          updated_at: new Date(),
+        })
+        .onConflict("id")
+        .ignore()
+        .catch(() => {});
+
+      if (defaultRole?.id) {
+        await identityDb("user_roles")
+          .insert({ user_id: userId, role_id: defaultRole.id })
+          .onConflict(["user_id", "role_id"])
+          .ignore()
+          .catch(() => {});
+      }
+
+      const created = await queryUser()
+        .where("u.id", userId)
+        .first<AuthUserRow | undefined>();
+      if (created) return created;
     }
   } catch {
     // employee_master lookup is best-effort
+  }
+
+  // Fallback 2: company domain alias/typo match (e.g., .io vs .com vs acceleronsolution.io)
+  const atIdx = clean.indexOf("@");
+  if (atIdx > 0) {
+    const localPart = clean.slice(0, atIdx);
+    const domain = clean.slice(atIdx + 1);
+    if (ACCELERON_DOMAINS.includes(domain)) {
+      const candidates = ACCELERON_DOMAINS.filter((d) => d !== domain).map((d) => `${localPart}@${d}`);
+      const aliasRow = await queryUser()
+        .where("u.is_active", true)
+        .whereRaw("lower(trim(u.email)) = ANY(?)", [candidates])
+        .first<AuthUserRow | undefined>()
+        .catch(() => undefined);
+
+      if (aliasRow) {
+        // Deliver OTP to the typed valid @acceleronsolutions.io address when DB had a typo domain
+        if (domain === "acceleronsolutions.io") {
+          return { ...aliasRow, email: clean };
+        }
+        return aliasRow;
+      }
+    }
   }
 
   return undefined;

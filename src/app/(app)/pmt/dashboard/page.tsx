@@ -3,7 +3,7 @@ import { DashboardClient } from "./DashboardClient";
 import { projectDb, itsmDb, identityDb } from "@/lib/db";
 import { getProjects } from "@/lib/api";
 import { mapProjectRow } from "@/lib/row-mapper";
-import { getSession, projectsManagedBy } from "@/lib/auth";
+import { getSession, projectsManagedBy, projectsAllocatedTo } from "@/lib/auth";
 import { canSeeProjectFinancials, redactProjectFinancials } from "@/lib/permissions";
 import { computeProjectHealth, computeIncompleteReasons } from "@/lib/project-health";
 
@@ -30,10 +30,15 @@ export default async function PMTDashboardPage() {
     session?.role === "pm" ||
     session?.roleCode === "delivery_manager" ||
     Boolean(session?.additionalRoleCodes?.some((c: string) => /delivery.?manager/i.test(c)));
-  const managed = await projectsManagedBy(session?.userId, isDmOrPm);
+  const [managed, allocated] = await Promise.all([
+    projectsManagedBy(session?.userId, isDmOrPm),
+    projectsAllocatedTo(session?.userId),
+  ]);
 
-  // Non-admins (PM, DM, members) only see projects they are allocated to
-  const targetProjects = isAdmin ? allProjects : allProjects.filter((p) => managed.has(p.id));
+  // Non-admins (PM, DM, members) see projects they manage OR are allocated to
+  const targetProjects = isAdmin
+    ? allProjects
+    : allProjects.filter((p) => managed.has(p.id) || allocated.has(p.id));
 
   const financeIds = new Set(
     targetProjects.filter((p) => canSeeProjectFinancials(viewer, p, managed)).map((p) => p.id)
@@ -180,7 +185,9 @@ export default async function PMTDashboardPage() {
 
   // 5. Executive KPIs: Health, Group/Non-Group, Company Health, PM Health, AMS, Incomplete Info, Inactive Users
   const fullProjects = await getProjects();
-  const scopedFull = isAdmin ? fullProjects : fullProjects.filter((p) => managed.has(p.id));
+  const scopedFull = isAdmin
+    ? fullProjects
+    : fullProjects.filter((p) => managed.has(p.id) || allocated.has(p.id));
   const scopedIds = scopedFull.map((p) => p.id);
 
   const [teamStatsRows, invStatsRows, amsTicketRows] = scopedIds.length > 0

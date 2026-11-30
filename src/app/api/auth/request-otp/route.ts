@@ -100,6 +100,7 @@ export async function POST(request: Request) {
 
     // Unknown or deactivated: look exactly like the success path.
     if (!row || !row.is_active) {
+      console.warn(`[auth] OTP skipped (${row ? "inactive user" : "unknown user"}): ${email}`);
       await audit(email, request, false, row?.id ?? null, row ? "otp_inactive" : "otp_unknown_user");
       return genericResponse();
     }
@@ -129,6 +130,9 @@ export async function POST(request: Request) {
       });
       const result = await sendMail({ to: row.email.trim(), subject, text, html });
       delivered = result.sent;
+      if (delivered) {
+        console.info(`[auth] OTP email accepted by SMTP for ${row.email.trim()}`);
+      }
 
       if (!result.sent && !reveal) {
         // Do not let a failed mail send consume the user's rate-limit budget.
