@@ -1,6 +1,6 @@
 import React from "react";
 import { redirect } from "next/navigation";
-import { getCurrentUser, mustChangePassword, projectsManagedBy } from "@/lib/auth";
+import { getCurrentUser, mustChangePassword, projectsStrictlyManagedBy } from "@/lib/auth";
 import { REQUIRE_PASSWORD } from "@/lib/auth-config";
 import { deriveAppRole } from "@/lib/session";
 import { isPhase1Restricted } from "@/lib/rollout";
@@ -31,7 +31,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   if (isPhase1Restricted(appRole)) {
     const [hasReports, managedProjects] = await Promise.all([
       hasDirectReports(user.id),
-      projectsManagedBy(user.id),
+      projectsStrictlyManagedBy(user.id),
     ]);
     showApprovals = hasReports || managedProjects.size > 0;
   } else {

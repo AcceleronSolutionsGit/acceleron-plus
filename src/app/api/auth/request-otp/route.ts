@@ -127,13 +127,17 @@ export async function POST(request: Request) {
         fullName: row.full_name,
         expiresInMinutes: Math.round(OTP_TTL_SECONDS / 60),
       });
-      const result = await sendMail({ to: row.email, subject, text, html });
+      const result = await sendMail({ to: row.email.trim(), subject, text, html });
       delivered = result.sent;
 
       if (!result.sent && !reveal) {
+        // Do not let a failed mail send consume the user's rate-limit budget.
+        await identityDb("login_otp_challenges").where("id", issued.challengeId).del().catch(() => {});
+        const failDetail = result.error || result.skipped || "unknown";
+        console.error(`[auth] OTP email delivery failed for ${row.email}: ${failDetail}`);
         // Production with no working mail server: say so rather than
         // leaving the user staring at a code entry box forever.
-        await audit(email, request, false, row.id, "otp_send_failed");
+        await audit(email, request, false, row.id, `otp_send_failed: ${String(failDetail).slice(0, 120)}`);
         return NextResponse.json(
           { error: "We could not send your sign-in code. Please contact your administrator." },
           { status: 502 }

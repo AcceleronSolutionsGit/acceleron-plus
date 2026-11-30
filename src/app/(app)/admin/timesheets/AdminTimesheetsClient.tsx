@@ -212,8 +212,17 @@ export function AdminTimesheetsClient() {
   const searchParams = useSearchParams();
   const initialTab = searchParams.get("tab") === "missing" ? "missing" : "approvals";
   const initialProject = searchParams.get("project") || "";
+  const initialScope = searchParams.get("scope") === "pm" ? "pm" : "all";
 
   const [activeTab, setActiveTab] = useState<"approvals" | "missing">(initialTab);
+  const [viewScope, setViewScope] = useState<"all" | "pm">(initialScope);
+  const [viewer, setViewer] = useState<{
+    isAdmin: boolean;
+    isPm: boolean;
+    isRm: boolean;
+    managedProjectCount: number;
+    reporteeCount: number;
+  } | null>(null);
 
   // Approvals state
   const [individuals, setIndividuals] = useState<IndividualGroup[]>([]);
@@ -288,6 +297,7 @@ export function AdminTimesheetsClient() {
       const params = new URLSearchParams({ status: statusFilter });
       if (projectFilter) params.set("project", projectFilter);
       if (weekFilter) params.set("week", weekFilter);
+      if (viewScope === "pm") params.set("scope", "pm");
 
       const res = await fetch(`/api/pmt/timesheets?${params.toString()}`);
       const data = await res.json().catch(() => ({}));
@@ -295,6 +305,7 @@ export function AdminTimesheetsClient() {
         setError(data.error || "Could not load timesheets.");
         return;
       }
+      if (data.viewer) setViewer(data.viewer);
       setIndividuals(data.individuals ?? []);
       setSummary(
         data.summary ?? {
@@ -312,7 +323,7 @@ export function AdminTimesheetsClient() {
     } finally {
       setLoading(false);
     }
-  }, [statusFilter, projectFilter, weekFilter]);
+  }, [statusFilter, projectFilter, weekFilter, viewScope]);
 
   // ── Load Missing Timesheets ────────────────────────────────────
   const loadMissing = useCallback(async () => {
@@ -320,6 +331,7 @@ export function AdminTimesheetsClient() {
     try {
       const params = new URLSearchParams({ week: missingWeekAnchor });
       if (projectFilter) params.set("project", projectFilter);
+      if (viewScope === "pm") params.set("scope", "pm");
 
       const res = await fetch(`/api/pmt/timesheets/missing?${params.toString()}`);
       const data = await res.json().catch(() => ({}));
@@ -343,7 +355,7 @@ export function AdminTimesheetsClient() {
     } finally {
       setMissingLoading(false);
     }
-  }, [missingWeekAnchor, projectFilter]);
+  }, [missingWeekAnchor, projectFilter, viewScope]);
 
   useEffect(() => {
     void loadApprovals();
@@ -617,14 +629,65 @@ export function AdminTimesheetsClient() {
       {/* ── Header ─────────────────────────────────────────────────── */}
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>
-          <h1 className="text-2xl font-bold text-navy-900 font-[family-name:var(--font-league-spartan)]">
-            Timesheet Approvals
-          </h1>
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <h1 className="text-2xl font-bold text-navy-900 font-[family-name:var(--font-league-spartan)]">
+              Timesheet Approvals
+            </h1>
+            {viewScope === "pm" && (
+              <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                PM View · My Projects Only
+              </span>
+            )}
+          </div>
           <p className="text-sm text-navy-500 mt-0.5">
-            Click any individual to inspect project-wise hours and approve or reject. Self-approvals are disabled — PM timesheets route to their Reporting Manager.
+            {viewScope === "pm"
+              ? "Showing team timesheets and missing logs strictly for projects where you are assigned as Project Manager."
+              : "Click any individual to inspect project-wise hours and approve or reject. Self-approvals are disabled — PM timesheets route to their Reporting Manager."}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
+          {viewer && (viewer.isAdmin || (viewer.isPm && viewer.isRm)) && (
+            <div className="inline-flex rounded-xl border border-navy-900/14 bg-white p-1 shadow-xs">
+              <button
+                type="button"
+                onClick={() => {
+                  setViewScope("all");
+                  setProjectFilter("");
+                }}
+                className={cn(
+                  "px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer",
+                  viewScope === "all"
+                    ? "bg-navy-900 text-white shadow-2xs"
+                    : "text-navy-600 hover:bg-navy-50"
+                )}
+              >
+                {viewer.isAdmin ? "Admin View (All)" : "All Approvals"}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setViewScope("pm");
+                  setProjectFilter("");
+                }}
+                className={cn(
+                  "px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5",
+                  viewScope === "pm"
+                    ? "bg-indigo-600 text-white shadow-2xs"
+                    : "text-navy-600 hover:bg-navy-50"
+                )}
+              >
+                PM View (My Projects)
+                <span
+                  className={cn(
+                    "px-1.5 py-0.2 rounded-full text-[10px] font-bold",
+                    viewScope === "pm" ? "bg-white/20 text-white" : "bg-indigo-50 text-indigo-700"
+                  )}
+                >
+                  {viewer.managedProjectCount}
+                </span>
+              </button>
+            </div>
+          )}
           <Button
             variant="secondary"
             onClick={() => triggerExport("xlsx", "current")}

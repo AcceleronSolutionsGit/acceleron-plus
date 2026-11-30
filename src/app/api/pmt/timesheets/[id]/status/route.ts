@@ -7,7 +7,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { projectDb } from "@/lib/db";
-import { requireSession, projectsManagedBy } from "@/lib/auth";
+import { requireSession, projectsStrictlyManagedBy } from "@/lib/auth";
 import { mapProjectTimesheetRow } from "@/lib/row-mapper";
 import { directReportUserIds, projectManagersByProject } from "@/lib/reportees";
 
@@ -62,7 +62,7 @@ export async function PATCH(
   if (!isAdmin) {
     const [reportees, managedSet, pmMap] = await Promise.all([
       directReportUserIds(session.userId),
-      projectsManagedBy(session.userId),
+      projectsStrictlyManagedBy(session.userId),
       projectManagersByProject([projectId]),
     ]);
     const isRmOfOwner = reportees.includes(ownerId);

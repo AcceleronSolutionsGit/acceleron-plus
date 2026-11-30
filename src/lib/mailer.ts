@@ -70,10 +70,26 @@ function fromAddress(): string {
   );
 }
 
+function resetTransport(): void {
+  const existing = globalForMail.acceleronMailer;
+  globalForMail.acceleronMailer = undefined;
+  try {
+    existing?.close?.();
+  } catch {
+    /* ignore close errors */
+  }
+}
+
+function isTransientSmtpError(errMsg: string): boolean {
+  return /421|450|451|ETIMEDOUT|ECONNRESET|ECONNREFUSED|EPIPE|ESOCKET|ENOTFOUND|Greeting never received|timeout|socket|connection closed|Try again/i.test(
+    errMsg
+  );
+}
+
 /**
  * Send one message. Never throws — the result says what happened.
- * Callers should not await this on a request's critical path unless
- * they actually need the outcome.
+ * Retries once with a fresh SMTP transport on transient connection/throttling
+ * errors, and verifies the server actually accepted at least one recipient.
  */
 export async function sendMail(message: MailMessage): Promise<MailResult> {
   const recipients = (Array.isArray(message.to) ? message.to : [message.to])
@@ -82,25 +98,47 @@ export async function sendMail(message: MailMessage): Promise<MailResult> {
 
   if (recipients.length === 0) return { sent: false, skipped: "no_recipients" };
 
-  const transport = getTransport();
-  if (!transport) return { sent: false, skipped: "not_configured" };
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    const transport = getTransport();
+    if (!transport) return { sent: false, skipped: "not_configured" };
 
-  try {
-    await transport.sendMail({
-      from: fromAddress(),
-      to: recipients.join(", "),
-      subject: message.subject,
-      text: message.text,
-      html: message.html,
-    });
-    return { sent: true };
-  } catch (err) {
-    const error = err instanceof Error ? err.message : String(err);
-    console.error("[mail] Send failed:", error);
-    const hint = smtpHint(error);
-    if (hint) console.error(`[mail] ${hint}`);
-    return { sent: false, error };
+    try {
+      const info = await transport.sendMail({
+        from: fromAddress(),
+        to: recipients.join(", "),
+        subject: message.subject,
+        text: message.text,
+        html: message.html,
+      });
+
+      const rejected = Array.isArray(info?.rejected) ? info.rejected.map(String) : [];
+      const accepted = Array.isArray(info?.accepted) ? info.accepted.map(String) : [];
+      if (rejected.length > 0 && accepted.length === 0) {
+        const error = `Recipient rejected by SMTP server: ${rejected.join(", ")}`;
+        console.error("[mail] Send rejected:", error);
+        return { sent: false, error };
+      }
+      if (rejected.length > 0) {
+        console.warn("[mail] Partial rejection:", rejected.join(", "));
+      }
+      return { sent: true };
+    } catch (err) {
+      const error = err instanceof Error ? err.message : String(err);
+      console.error(`[mail] Send attempt ${attempt} failed for ${recipients.join(", ")}:`, error);
+
+      if (attempt === 1 && isTransientSmtpError(error)) {
+        resetTransport();
+        await new Promise((r) => setTimeout(r, 600));
+        continue;
+      }
+
+      const hint = smtpHint(error);
+      if (hint) console.error(`[mail] ${hint}`);
+      return { sent: false, error };
+    }
   }
+
+  return { sent: false, error: "Mail delivery failed after retry." };
 }
 
 /** Plain-language next step for the SMTP failures people actually hit. */

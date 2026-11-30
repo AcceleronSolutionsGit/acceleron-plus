@@ -65,17 +65,63 @@ export interface AuthUserRow {
 /**
  * Load a user (plus their role code) from identity_db.
  * `roles` is left-joined so a user with no role still resolves.
+ * Falls back to `employee_master` by company_email_id -> `darwinbox_ref`
+ * when an employee's email changed in Darwinbox before a directory sync.
  */
 export async function findAuthUserByEmail(email: string): Promise<AuthUserRow | undefined> {
-  return identityDb("users as u")
+  const clean = email.trim().toLowerCase();
+  if (!clean) return undefined;
+
+  const direct = await identityDb("users as u")
     .leftJoin("roles as r", "r.id", "u.role_id")
     .select(
       "u.*",
       identityDb.ref("r.code").as("role_code"),
       identityDb.ref("r.name").as("role_name")
     )
-    .whereRaw("lower(u.email) = ?", [email.trim().toLowerCase()])
+    .whereRaw("lower(trim(u.email)) = ?", [clean])
+    .orderBy("u.is_active", "desc")
     .first<AuthUserRow | undefined>();
+
+  if (direct) return direct;
+
+  // Fallback: match active employee_master.company_email_id -> users.darwinbox_ref
+  try {
+    const emp = (await identityDb("employee_master")
+      .where("is_active", true)
+      .whereRaw("lower(trim(company_email_id)) = ?", [clean])
+      .select("employee_id", "company_email_id")
+      .first()) as { employee_id?: string | null; company_email_id?: string | null } | undefined;
+
+    if (emp?.employee_id) {
+      const byRef = await identityDb("users as u")
+        .leftJoin("roles as r", "r.id", "u.role_id")
+        .select(
+          "u.*",
+          identityDb.ref("r.code").as("role_code"),
+          identityDb.ref("r.name").as("role_name")
+        )
+        .where("u.darwinbox_ref", String(emp.employee_id).trim())
+        .orderBy("u.is_active", "desc")
+        .first<AuthUserRow | undefined>();
+
+      if (byRef) {
+        const syncedEmail = emp.company_email_id ? String(emp.company_email_id).trim() : byRef.email;
+        if (syncedEmail && syncedEmail.toLowerCase() !== String(byRef.email).trim().toLowerCase()) {
+          await identityDb("users")
+            .where("id", byRef.id)
+            .update({ email: syncedEmail, updated_at: new Date() })
+            .catch(() => {});
+          byRef.email = syncedEmail;
+        }
+        return byRef;
+      }
+    }
+  } catch {
+    // employee_master lookup is best-effort
+  }
+
+  return undefined;
 }
 
 export async function findAuthUserById(id: string): Promise<AuthUserRow | undefined> {
@@ -548,6 +594,64 @@ export async function projectsManagedBy(
     }
   } catch (err) {
     console.error("[auth] Could not list managed projects:", err);
+  }
+  return ids;
+}
+
+/**
+ * Strictly the projects where this person is actually a Project Manager or
+ * Delivery Manager (named on `projects` or holding a manager role on
+ * `project_team_members`). Unlike `projectsManagedBy`, this NEVER includes
+ * projects where the person is merely an allocated contributor/lead.
+ */
+export async function projectsStrictlyManagedBy(
+  userId: string | null | undefined
+): Promise<Set<string>> {
+  const ids = new Set<string>();
+  if (!userId) return ids;
+  try {
+    const resolvedUser = await resolveUserIdentityKeys(userId);
+    const userKeys = resolvedUser.userKeys;
+    const fullName = resolvedUser.fullName?.trim().toLowerCase();
+
+    const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const pmUserIds = userKeys.filter((k) => UUID_REGEX.test(k));
+
+    const [namedPm, namedDm, team] = await Promise.all([
+      pmUserIds.length > 0
+        ? projectDb("projects")
+            .whereIn("project_manager_user_id", pmUserIds)
+            .pluck("id")
+            .catch(() => [])
+        : Promise.resolve([]),
+      projectDb("projects")
+        .whereIn("delivery_manager_user_id", pmUserIds.length > 0 ? pmUserIds : userKeys)
+        .pluck("id")
+        .catch(() => []),
+      projectDb("project_team_members")
+        .where((qb) => {
+          qb.whereIn("user_id", userKeys);
+          qb.orWhereIn("employee_id", userKeys);
+          if (fullName) {
+            qb.orWhereRaw("lower(trim(user_name)) = ?", [fullName]);
+          }
+        })
+        .andWhere(function () {
+          this.where("is_active", true).orWhereNull("is_active");
+        })
+        .select("project_id", "role_in_project")
+        .catch(() => []),
+    ]);
+
+    for (const id of namedPm as string[]) ids.add(String(id));
+    for (const id of namedDm as string[]) ids.add(String(id));
+    for (const row of team as { project_id: string; role_in_project: string | null }[]) {
+      if (normaliseProjectRole(row.role_in_project) === "manager") {
+        ids.add(String(row.project_id));
+      }
+    }
+  } catch (err) {
+    console.error("[auth] Could not list strictly managed projects:", err);
   }
   return ids;
 }

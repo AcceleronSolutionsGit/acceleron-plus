@@ -58,7 +58,11 @@ export async function POST(request: Request) {
         fullName: row.full_name,
         expiresInMinutes: Math.round(OTP_TTL_SECONDS / 60),
       });
-      delivered = (await sendMail({ to: row.email, subject, text, html })).sent;
+      const mailRes = await sendMail({ to: row.email.trim(), subject, text, html });
+      delivered = mailRes.sent;
+      if (!delivered && !reveal) {
+        console.error(`[auth] OTP resend failed for ${row.email}: ${mailRes.error || mailRes.skipped || "unknown"}`);
+      }
     }
 
     if (reveal) {

@@ -11,7 +11,7 @@
 
 import { NextResponse } from "next/server";
 import { identityDb, projectDb } from "@/lib/db";
-import { requireSession, projectsManagedBy } from "@/lib/auth";
+import { requireSession, projectsStrictlyManagedBy } from "@/lib/auth";
 import { readJson, serverError } from "@/lib/route-helpers";
 import { toDateInput } from "@/lib/dates";
 import { directReportUserIds, projectManagersByProject } from "@/lib/reportees";
@@ -51,17 +51,22 @@ export async function GET(req: Request) {
     const statusFilter = url.searchParams.get("status") || "submitted";
     const projectFilter = url.searchParams.get("project") || "";
     const weekFilter = url.searchParams.get("week") || "";
+    const scope = url.searchParams.get("scope") || "all"; // "all" | "pm"
+    const isPmView = scope === "pm";
     const search = (url.searchParams.get("search") || "").trim().toLowerCase();
 
-    // ── Resolve reportees & managed projects ───────────────────────
+    // ── Resolve reportees & strictly managed projects ──────────────
     const [reporteeList, managedSet] = await Promise.all([
       directReportUserIds(userId),
-      projectsManagedBy(userId),
+      projectsStrictlyManagedBy(userId),
     ]);
     const reporteeSet = new Set(reporteeList);
     const managedProjectIds = Array.from(managedSet);
 
-    if (!isAdmin && reporteeList.length === 0 && managedProjectIds.length === 0) {
+    if (
+      (isPmView && managedProjectIds.length === 0) ||
+      (!isAdmin && reporteeList.length === 0 && managedProjectIds.length === 0)
+    ) {
       return NextResponse.json({
         success: true,
         individuals: [],
@@ -77,11 +82,11 @@ export async function GET(req: Request) {
         meta: { total: 0, totalPeople: 0, page: 1, limit: 100, totalPages: 0 },
         projects: [],
         viewer: {
-          isAdmin: false,
-          isPm: false,
-          isRm: false,
-          managedProjectCount: 0,
-          reporteeCount: 0,
+          isAdmin,
+          isPm: managedProjectIds.length > 0,
+          isRm: reporteeList.length > 0,
+          managedProjectCount: managedProjectIds.length,
+          reporteeCount: reporteeList.length,
         },
       });
     }
@@ -113,7 +118,9 @@ export async function GET(req: Request) {
       }
     }
 
-    if (!isAdmin) {
+    if (isPmView) {
+      query = query.whereIn("ts.project_id", managedProjectIds);
+    } else if (!isAdmin) {
       query = query.where((q) => {
         let applied = false;
         if (reporteeList.length > 0) {
@@ -597,7 +604,13 @@ export async function GET(req: Request) {
       .orderBy("code")
       .select("id", "code", "name");
 
-    if (!isAdmin) {
+    if (isPmView) {
+      if (managedProjectIds.length > 0) {
+        projectsQuery = projectsQuery.whereIn("id", managedProjectIds);
+      } else {
+        projectsQuery = projectsQuery.whereRaw("1 = 0");
+      }
+    } else if (!isAdmin) {
       const relevantProjectIds = [
         ...new Set([...managedProjectIds, ...formattedEntries.map((e) => e.projectId)]),
       ];
@@ -682,7 +695,7 @@ export async function POST(req: Request) {
       ? [[], new Set<string>()]
       : await Promise.all([
           directReportUserIds(reviewerId),
-          projectsManagedBy(reviewerId),
+          projectsStrictlyManagedBy(reviewerId),
         ]);
     const reporteeSet = new Set(reportees);
 

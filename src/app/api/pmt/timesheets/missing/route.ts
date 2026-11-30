@@ -7,7 +7,7 @@
 
 import { NextResponse } from "next/server";
 import { identityDb, projectDb } from "@/lib/db";
-import { requireSession, projectsManagedBy } from "@/lib/auth";
+import { requireSession, projectsStrictlyManagedBy } from "@/lib/auth";
 import { directReportUserIds } from "@/lib/reportees";
 import { toDateInput } from "@/lib/dates";
 import { readJson, serverError } from "@/lib/route-helpers";
@@ -57,19 +57,22 @@ export async function GET(req: Request) {
     const url = new URL(req.url);
     const weekParam = url.searchParams.get("week") || todayIST();
     const projectFilter = url.searchParams.get("project") || "";
+    const scope = url.searchParams.get("scope") || "all";
+    const isPmView = scope === "pm";
     const search = (url.searchParams.get("search") || "").trim().toLowerCase();
     const { weekStart, weekEnd } = getMondayAndSunday(weekParam);
 
-    const [reportees, managedSet] = isAdmin
-      ? [[], new Set<string>()]
-      : await Promise.all([
-          directReportUserIds(userId),
-          projectsManagedBy(userId),
-        ]);
+    const [reportees, managedSet] = await Promise.all([
+      directReportUserIds(userId),
+      projectsStrictlyManagedBy(userId),
+    ]);
     const reporteeSet = new Set(reportees);
     const managedProjectIds = Array.from(managedSet);
 
-    if (!isAdmin && reportees.length === 0 && managedProjectIds.length === 0) {
+    if (
+      (isPmView && managedProjectIds.length === 0) ||
+      (!isAdmin && reportees.length === 0 && managedProjectIds.length === 0)
+    ) {
       return NextResponse.json({
         success: true,
         weekStart,
@@ -111,7 +114,9 @@ export async function GET(req: Request) {
       allocQuery = allocQuery.where("m.project_id", projectFilter);
     }
 
-    if (!isAdmin) {
+    if (isPmView) {
+      allocQuery = allocQuery.whereIn("m.project_id", managedProjectIds);
+    } else if (!isAdmin) {
       // Narrow in SQL to managed projects OR reportees (if we also check reportee employee IDs below,
       // fetch allocations for managed projects + all reportees' user/emp IDs)
       const reporteeUsers =
@@ -344,8 +349,10 @@ export async function GET(req: Request) {
       projectListMap.set(pid, { id: pid, code: pCode, name: pName });
 
       const person = resolveMember(a);
-      // Scope guard for non-admins: must either manage this project OR person is their direct report
-      if (!isAdmin && !managedSet.has(pid) && !reporteeSet.has(person.userId)) {
+      // Scope guard: PM view restricts to managed projects; non-admins must manage project OR person is direct report
+      if (isPmView) {
+        if (!managedSet.has(pid)) continue;
+      } else if (!isAdmin && !managedSet.has(pid) && !reporteeSet.has(person.userId)) {
         continue;
       }
 
@@ -493,7 +500,7 @@ export async function POST(req: Request) {
       ? [[], new Set<string>()]
       : await Promise.all([
           directReportUserIds(callerId),
-          projectsManagedBy(callerId),
+          projectsStrictlyManagedBy(callerId),
         ]);
     const reporteeSet = new Set(reportees);
 
