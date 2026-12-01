@@ -50,9 +50,10 @@ export function ChangesClient({ changes: initialChanges }: { changes: ChangeRequ
   useEffect(() => {
     async function loadData() {
       try {
-        const [agRes, prjRes] = await Promise.all([
+        const [agRes, prjRes, chgRes] = await Promise.all([
           fetch("/api/itsm/agents"),
           fetch("/api/pmt/projects"),
+          fetch("/api/itsm/changes", { cache: "no-store" }),
         ]);
         if (agRes.ok) {
           const d = await agRes.json();
@@ -61,6 +62,10 @@ export function ChangesClient({ changes: initialChanges }: { changes: ChangeRequ
         if (prjRes.ok) {
           const d = await prjRes.json();
           if (d.projects) setProjects(d.projects);
+        }
+        if (chgRes.ok) {
+          const d = await chgRes.json();
+          if (Array.isArray(d.changes)) setChanges(d.changes);
         }
       } catch (err) {
         console.error("Failed to load options:", err);

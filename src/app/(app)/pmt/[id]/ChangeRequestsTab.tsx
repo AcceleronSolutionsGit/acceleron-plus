@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useCallback, useRef } from "react";
+import Link from "next/link";
 import { formatCurrency, formatStatus, cn } from "@/lib/utils";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
@@ -83,20 +84,26 @@ export function ChangeRequestsTab({
     description: "",
   });
 
+  const onOrderValueUpdatedRef = useRef(onOrderValueUpdated);
+  onOrderValueUpdatedRef.current = onOrderValueUpdated;
+
   // Fetch change requests
   const loadChangeRequests = useCallback(async () => {
     try {
       setLoading(true);
       setError("");
-      const res = await fetch(withBase(`/api/pmt/projects/${projectId}/change-requests`));
+      const res = await fetch(withBase(`/api/pmt/projects/${projectId}/change-requests`), {
+        cache: "no-store",
+      });
       if (!res.ok) {
-        throw new Error(`Failed to load change requests (HTTP ${res.status})`);
+        const errBody = await res.json().catch(() => ({}));
+        throw new Error(errBody.error || `Failed to load change requests (HTTP ${res.status})`);
       }
       const data = await res.json();
       setItems(data.changeRequests || []);
       setSummary(data.summary || null);
-      if (data.summary && onOrderValueUpdated) {
-        onOrderValueUpdated(
+      if (data.summary && onOrderValueUpdatedRef.current) {
+        onOrderValueUpdatedRef.current(
           data.summary.totalOrderValueInr,
           data.summary.crOrderValueInr,
           data.summary.initialOrderValueInr
@@ -108,7 +115,7 @@ export function ChangeRequestsTab({
     } finally {
       setLoading(false);
     }
-  }, [projectId, onOrderValueUpdated]);
+  }, [projectId]);
 
   useEffect(() => {
     loadChangeRequests();
@@ -366,15 +373,15 @@ export function ChangeRequestsTab({
           </div>
 
           {canManage && (
-            <a
-              href={`/acceleron-plus/pmt/${projectId}/change-requests/new`}
+            <Link
+              href={`/pmt/${projectId}/change-requests/new`}
               className="inline-flex items-center px-3 py-1.5 text-xs font-semibold rounded-lg bg-navy-900 text-white hover:bg-navy-800 transition-colors shrink-0"
             >
               <svg className="w-4 h-4 mr-1.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
               </svg>
               Add Change Request
-            </a>
+            </Link>
           )}
         </div>
       </div>
@@ -395,12 +402,12 @@ export function ChangeRequestsTab({
               Add a change request to record customer scope extensions, attach signed POs or contracts, estimate planned hours, and update the project order value.
             </p>
             {canManage && (
-              <a
-                href={`/acceleron-plus/pmt/${projectId}/change-requests/new`}
+              <Link
+                href={`/pmt/${projectId}/change-requests/new`}
                 className="inline-flex items-center px-3 py-1.5 text-xs font-semibold rounded-lg bg-navy-900 text-white hover:bg-navy-800 transition-colors mt-2"
               >
                 + Add First Change Request
-              </a>
+              </Link>
             )}
           </div>
         ) : (

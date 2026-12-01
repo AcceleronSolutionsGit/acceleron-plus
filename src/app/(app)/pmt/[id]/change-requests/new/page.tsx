@@ -52,7 +52,7 @@ export default function NewChangeRequestPage() {
         throw new Error(data.error || "Failed to create Change Request");
       }
 
-      router.push(`/pmt/${projectId}?tab=change-requests`);
+      router.push(`/pmt/${projectId}?tab=change_requests`);
       router.refresh();
     } catch (err: any) {
       setError(err.message || "Failed to submit Change Request");
@@ -66,7 +66,7 @@ export default function NewChangeRequestPage() {
       <div className="flex items-center justify-between gap-4">
         <div>
           <Link
-            href={`/pmt/${projectId}?tab=change-requests`}
+            href={`/pmt/${projectId}?tab=change_requests`}
             className="text-xs font-semibold text-navy-500 hover:text-navy-800"
           >
             ← Back to Project Change Requests
@@ -204,7 +204,7 @@ export default function NewChangeRequestPage() {
 
         <div className="flex items-center justify-end gap-2 pt-3 border-t border-neutral-100">
           <Link
-            href={`/pmt/${projectId}?tab=change-requests`}
+            href={`/pmt/${projectId}?tab=change_requests`}
             className="px-4 py-2 text-xs font-semibold rounded-lg border border-navy-200 text-navy-700 hover:bg-neutral-50 transition-colors"
           >
             Cancel
