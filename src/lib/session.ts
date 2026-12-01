@@ -16,7 +16,7 @@ import type { AppRole } from "./types";
 export const SESSION_COOKIE = "acceleron_session";
 
 /** How long a session stays valid, in seconds. */
-export const SESSION_MAX_AGE_SECONDS = 60 * 60 * 8; // 8 hours
+export const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 7; // 7 days
 
 const DEV_FALLBACK_SECRET = "acceleron-dev-only-insecure-secret-change-me-32+";
 
