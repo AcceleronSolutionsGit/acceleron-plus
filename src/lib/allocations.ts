@@ -15,7 +15,16 @@
 
 import { identityDb, projectDb } from "./db";
 import { toDateInput } from "./dates";
-import { parseAllocationPeriods, type AllocationPeriod } from "./staffing-calc";
+import { parseAllocationPeriods, workingDaysBetween, type AllocationPeriod } from "./staffing-calc";
+
+export function todayIST(): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+}
 
 /** A person's share of one project. */
 export interface AllocationEntry {
@@ -50,6 +59,8 @@ export interface AllocationRow {
 export interface AllocationReport {
   generatedAt: string;
   asOf: string | null;
+  from: string | null;
+  to: string | null;
   rows: AllocationRow[];
   /** How many positional columns the widest row needs. */
   maxProjects: number;
@@ -70,8 +81,14 @@ export interface AllocationReport {
 }
 
 export interface AllocationQuery {
-  /** Only count allocations live on this date. Null means count them all. */
+  /** Only count allocations live on this date. Defaults to today (IST) unless from/to or allDates is set. */
   asOf?: string | null;
+  /** Optional range start (YYYY-MM-DD) for daily/weekly/monthly/custom reports. */
+  from?: string | null;
+  /** Optional range end (YYYY-MM-DD) for daily/weekly/monthly/custom reports. */
+  to?: string | null;
+  /** When true and no date/range is given, includes all allocations regardless of dates. */
+  allDates?: boolean;
   department?: string | null;
   location?: string | null;
   /** Matches employee id, name, email or designation. */
@@ -96,6 +113,88 @@ function liveOn(asOf: string | null, start: string | null, end: string | null): 
   return true;
 }
 
+function overlapsRange(from: string, to: string, start: string | null, end: string | null): boolean {
+  if (start && start > to) return false;
+  if (end && end < from) return false;
+  return true;
+}
+
+function calendarDaysBetween(a: string, b: string): number {
+  const ms = new Date(`${b}T00:00:00Z`).getTime() - new Date(`${a}T00:00:00Z`).getTime();
+  return Math.max(1, Math.floor(ms / 86_400_000) + 1);
+}
+
+/**
+ * Computes effective allocation % for a single team-member row on a given date
+ * (`asOf`) or averaged across a date range (`[from, to]`).
+ * Returns `null` if the assignment is not active during that date/window.
+ */
+export function effectiveAllocationPercent(
+  row: {
+    allocation_percent?: unknown;
+    start_date?: unknown;
+    end_date?: unknown;
+    allocation_periods?: unknown;
+    project_start_date?: unknown;
+    project_planned_end_date?: unknown;
+  },
+  opts: { asOf?: string | null; from?: string | null; to?: string | null }
+): number | null {
+  const start = toDateInput(row.start_date as string) || toDateInput(row.project_start_date as string) || null;
+  const end = toDateInput(row.end_date as string) || toDateInput(row.project_planned_end_date as string) || null;
+  const periods = parseAllocationPeriods(row.allocation_periods);
+  const basePct = Number(row.allocation_percent ?? 0);
+
+  // Range mode (from..to)
+  if (opts.from && opts.to) {
+    const from = opts.from;
+    const to = opts.to;
+    if (from === to) {
+      return effectiveAllocationPercent(row, { asOf: from });
+    }
+
+    const totalWorkDays = workingDaysBetween(from, to);
+    const useCalendar = totalWorkDays === 0;
+    const totalWindowDays = useCalendar ? calendarDaysBetween(from, to) : totalWorkDays;
+
+    if (periods && periods.length > 0) {
+      let weightedSum = 0;
+      let anyOverlap = false;
+      for (const p of periods) {
+        if (!overlapsRange(from, to, p.startDate, p.endDate)) continue;
+        anyOverlap = true;
+        const cStart = p.startDate > from ? p.startDate : from;
+        const cEnd = p.endDate < to ? p.endDate : to;
+        const days = useCalendar ? calendarDaysBetween(cStart, cEnd) : workingDaysBetween(cStart, cEnd);
+        weightedSum += days * Number(p.allocationPercent ?? 0);
+      }
+      if (!anyOverlap) return null;
+      return Math.round(weightedSum / Math.max(1, totalWindowDays));
+    }
+
+    if (!overlapsRange(from, to, start, end)) return null;
+    const cStart = start && start > from ? start : from;
+    const cEnd = end && end < to ? end : to;
+    const overlapDays = useCalendar ? calendarDaysBetween(cStart, cEnd) : workingDaysBetween(cStart, cEnd);
+    return Math.round((overlapDays * basePct) / Math.max(1, totalWindowDays));
+  }
+
+  // Single-date mode (asOf)
+  const asOf = opts.asOf ?? null;
+  if (periods && periods.length > 0) {
+    if (!asOf) {
+      // No date filter at all: use base allocation_percent
+      return basePct;
+    }
+    const matching = periods.filter((p) => liveOn(asOf, p.startDate, p.endDate));
+    if (matching.length === 0) return null;
+    return matching.reduce((sum, p) => sum + Number(p.allocationPercent ?? 0), 0);
+  }
+
+  if (!liveOn(asOf, start, end)) return null;
+  return basePct;
+}
+
 function stateFor(total: number, projectCount: number): AllocationState {
   if (projectCount === 0 || total === 0) return "bench";
   if (total > 100) return "over";
@@ -106,7 +205,14 @@ function stateFor(total: number, projectCount: number): AllocationState {
 export async function buildAllocationReport(
   query: AllocationQuery = {}
 ): Promise<AllocationReport> {
-  const asOf = query.asOf ? toDateInput(query.asOf) || null : null;
+  const from = query.from ? toDateInput(query.from) || null : null;
+  const to = query.to ? toDateInput(query.to) || null : null;
+  const hasRange = Boolean(from && to);
+  const asOf = hasRange
+    ? null
+    : query.allDates
+    ? null
+    : (query.asOf ? toDateInput(query.asOf) || todayIST() : todayIST());
 
   // ── The people ────────────────────────────────────────────────
   let people = identityDb("employee_master").select(
@@ -180,14 +286,18 @@ export async function buildAllocationReport(
         "p.code",
         "p.name",
         "p.status",
-        "p.client_company_name"
+        "p.client_company_name",
+        "p.start_date as project_start_date",
+        "p.planned_end_date as project_planned_end_date"
       )
       .catch(() => [])) as Record<string, unknown>[];
 
     for (const row of assignments) {
-      const start = toDateInput(row.start_date as string) || null;
-      const end = toDateInput(row.end_date as string) || null;
-      if (!liveOn(asOf, start, end)) continue;
+      const effectivePct = effectiveAllocationPercent(row, { asOf, from, to });
+      if (effectivePct === null) continue;
+
+      const start = toDateInput(row.start_date as string) || toDateInput(row.project_start_date as string) || null;
+      const end = toDateInput(row.end_date as string) || toDateInput(row.project_planned_end_date as string) || null;
 
       const employeeId = String(row.employee_id);
       const list = allocationsByEmployee.get(employeeId) ?? [];
@@ -197,7 +307,7 @@ export async function buildAllocationReport(
         projectName: String(row.name ?? ""),
         clientCompanyName: row.client_company_name ? String(row.client_company_name) : null,
         roleInProject: row.role_in_project ? String(row.role_in_project) : null,
-        allocationPercent: Number(row.allocation_percent ?? 0),
+        allocationPercent: effectivePct,
         startDate: start,
         endDate: end,
         status: row.status ? String(row.status) : null,
@@ -243,6 +353,8 @@ export async function buildAllocationReport(
   return {
     generatedAt: new Date().toISOString(),
     asOf,
+    from,
+    to,
     rows,
     maxProjects: rows.reduce((max, r) => Math.max(max, r.projects.length), 0),
     filters: {

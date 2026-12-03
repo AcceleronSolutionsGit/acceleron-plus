@@ -175,6 +175,28 @@ export async function PATCH(req: Request, context: { params: Promise<{ id: strin
     if (body.start_date !== undefined) projectUpdate.start_date = body.start_date;
     if (body.plannedEndDate !== undefined) projectUpdate.planned_end_date = body.plannedEndDate;
     if (body.planned_end_date !== undefined) projectUpdate.planned_end_date = body.planned_end_date;
+
+    const touchesDates =
+      body.startDate !== undefined ||
+      body.start_date !== undefined ||
+      body.plannedEndDate !== undefined ||
+      body.planned_end_date !== undefined;
+    if (touchesDates) {
+      const nextStart = projectUpdate.start_date !== undefined ? projectUpdate.start_date : existing.start_date;
+      const nextEnd = projectUpdate.planned_end_date !== undefined ? projectUpdate.planned_end_date : existing.planned_end_date;
+      if (!nextStart || !nextEnd) {
+        return NextResponse.json(
+          { error: "Project start date and planned end date are required." },
+          { status: 400 }
+        );
+      }
+      if (String(nextEnd).slice(0, 10) < String(nextStart).slice(0, 10)) {
+        return NextResponse.json(
+          { error: "Planned end date cannot be before start date." },
+          { status: 400 }
+        );
+      }
+    }
     if (body.actualEndDate !== undefined) projectUpdate.actual_end_date = body.actualEndDate;
     if (body.actual_end_date !== undefined) projectUpdate.actual_end_date = body.actual_end_date;
     if (body.clientCompanyName !== undefined) projectUpdate.client_company_name = body.clientCompanyName;

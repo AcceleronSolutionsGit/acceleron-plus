@@ -158,10 +158,35 @@ export async function PATCH(req: Request, context: Params) {
       }
     }
 
-    const start = (updates.start_date ?? toDateInput(existing.start_date as string)) as string | null;
-    const end = (updates.end_date ?? toDateInput(existing.end_date as string)) as string | null;
-    if (start && end && end < start) {
+    const projectStart = project.start_date ? toDateInput(String(project.start_date)) : null;
+    const projectEnd = (project.planned_end_date || project.actual_end_date)
+      ? toDateInput(String(project.planned_end_date || project.actual_end_date))
+      : null;
+
+    const start = (updates.start_date !== undefined ? updates.start_date : toDateInput(existing.start_date as string)) as string | null;
+    const end = (updates.end_date !== undefined ? updates.end_date : toDateInput(existing.end_date as string)) as string | null;
+    if (!start || !end) {
+      errors.push("Allocation From Date and To Date are mandatory.");
+    } else if (end < start) {
       errors.push("The end date cannot fall before the start date.");
+    }
+    if (projectStart && start && start < projectStart) {
+      errors.push(`Allocation From Date (${start}) cannot be before the project start date (${projectStart}).`);
+    }
+    if (projectEnd && end && end > projectEnd) {
+      errors.push(`Allocation To Date (${end}) cannot be after the project end date (${projectEnd}).`);
+    }
+    if (parsedPeriods && parsedPeriods.length > 0) {
+      for (const p of parsedPeriods) {
+        if (projectStart && p.startDate < projectStart) {
+          errors.push(`Period start (${p.startDate}) cannot be before project start date (${projectStart}).`);
+          break;
+        }
+        if (projectEnd && p.endDate > projectEnd) {
+          errors.push(`Period end (${p.endDate}) cannot be after project end date (${projectEnd}).`);
+          break;
+        }
+      }
     }
 
     if (errors.length > 0) return validationError(errors);

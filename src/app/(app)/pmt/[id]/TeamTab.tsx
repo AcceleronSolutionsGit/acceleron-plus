@@ -370,6 +370,8 @@ export function TeamTab({
                 roles={roles}
                 canAssignPm={canAssignPm}
                 currency={activeCurrency}
+                projectStartDate={projStart}
+                projectEndDate={projEnd}
                 onChanged={load}
               />
             ))}
@@ -459,6 +461,8 @@ function MemberRow({
   roles,
   canAssignPm,
   currency = "INR",
+  projectStartDate,
+  projectEndDate,
   onChanged,
 }: {
   member: Member;
@@ -469,6 +473,8 @@ function MemberRow({
   roles: RoleOption[];
   canAssignPm: boolean;
   currency?: string;
+  projectStartDate?: string;
+  projectEndDate?: string;
   onChanged: () => void;
 }) {
   // A PM row can only be edited or removed by an admin or another PM.
@@ -537,6 +543,27 @@ function MemberRow({
         const ends = effectivePeriods.map((p) => p.endDate).filter(Boolean).sort();
         if (starts.length > 0) effectiveStart = starts[0];
         if (ends.length > 0) effectiveEnd = ends[ends.length - 1];
+      }
+
+      if (!effectiveStart || !effectiveEnd) {
+        setRowError("From Date and To Date are mandatory.");
+        setBusy(false);
+        return;
+      }
+      if (effectiveEnd < effectiveStart) {
+        setRowError("To Date cannot be before From Date.");
+        setBusy(false);
+        return;
+      }
+      if (projectStartDate && effectiveStart < projectStartDate) {
+        setRowError(`Allocation From Date (${effectiveStart}) cannot be before project start date (${projectStartDate}).`);
+        setBusy(false);
+        return;
+      }
+      if (projectEndDate && effectiveEnd > projectEndDate) {
+        setRowError(`Allocation To Date (${effectiveEnd}) cannot be after project end date (${projectEndDate}).`);
+        setBusy(false);
+        return;
       }
 
       const res = await fetch(`/api/pmt/projects/${projectId}/team/${member.id}`, {
@@ -811,11 +838,25 @@ function MemberRow({
                     onChange={(e) => setAllocation(e.target.value)}
                   />
                 </Field>
-                <Field label="From">
-                  <Input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
+                <Field label="From *">
+                  <Input
+                    type="date"
+                    required
+                    min={projectStartDate || undefined}
+                    max={projectEndDate || undefined}
+                    value={startDate}
+                    onChange={(e) => setStartDate(e.target.value)}
+                  />
                 </Field>
-                <Field label="To">
-                  <Input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} />
+                <Field label="To *">
+                  <Input
+                    type="date"
+                    required
+                    min={startDate || projectStartDate || undefined}
+                    max={projectEndDate || undefined}
+                    value={endDate}
+                    onChange={(e) => setEndDate(e.target.value)}
+                  />
                 </Field>
               </>
             ) : (
@@ -942,17 +983,23 @@ function MemberRow({
                     <div key={idx} className="p-2.5 rounded-lg border border-neutral-100 bg-neutral-50/60 space-y-1.5">
                       <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 items-center">
                         <div>
-                          <span className="text-[10px] text-navy-500 block uppercase font-medium">Period {idx + 1} From</span>
+                          <span className="text-[10px] text-navy-500 block uppercase font-medium">Period {idx + 1} From *</span>
                           <Input
                             type="date"
+                            required
+                            min={projectStartDate || undefined}
+                            max={projectEndDate || undefined}
                             value={p.startDate}
                             onChange={(e) => updatePeriod(idx, { startDate: e.target.value })}
                           />
                         </div>
                         <div>
-                          <span className="text-[10px] text-navy-500 block uppercase font-medium">To</span>
+                          <span className="text-[10px] text-navy-500 block uppercase font-medium">To *</span>
                           <Input
                             type="date"
+                            required
+                            min={p.startDate || projectStartDate || undefined}
+                            max={projectEndDate || undefined}
                             value={p.endDate}
                             onChange={(e) => updatePeriod(idx, { endDate: e.target.value })}
                           />
@@ -1130,6 +1177,22 @@ function AddPersonPanel({
     if (activeTab === "search" && !picked) return;
     if (activeTab === "new-external" && (!extFullName.trim() || !extEmail.trim())) {
       setError("Full name and email are required for external resource.");
+      return;
+    }
+    if (!startDate || !endDate) {
+      setError("Allocation From Date and To Date are mandatory.");
+      return;
+    }
+    if (endDate < startDate) {
+      setError("Allocation To Date cannot be before From Date.");
+      return;
+    }
+    if (defaultStartDate && startDate < defaultStartDate) {
+      setError(`Allocation From Date (${startDate}) cannot be before project start date (${defaultStartDate}).`);
+      return;
+    }
+    if (defaultEndDate && endDate > defaultEndDate) {
+      setError(`Allocation To Date (${endDate}) cannot be after project end date (${defaultEndDate}).`);
       return;
     }
     setBusy(true);
@@ -1317,11 +1380,25 @@ function AddPersonPanel({
 
         {/* Dates & Role */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          <Field label="From">
-            <Input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
+          <Field label="From *">
+            <Input
+              type="date"
+              required
+              min={defaultStartDate || undefined}
+              max={defaultEndDate || undefined}
+              value={startDate}
+              onChange={(e) => setStartDate(e.target.value)}
+            />
           </Field>
-          <Field label="To">
-            <Input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} />
+          <Field label="To *">
+            <Input
+              type="date"
+              required
+              min={startDate || defaultStartDate || undefined}
+              max={defaultEndDate || undefined}
+              value={endDate}
+              onChange={(e) => setEndDate(e.target.value)}
+            />
           </Field>
           <Field label="Allocation %">
             <Input

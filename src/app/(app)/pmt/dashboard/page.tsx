@@ -2,26 +2,25 @@ import React from "react";
 import { DashboardClient } from "./DashboardClient";
 import { projectDb, itsmDb, identityDb } from "@/lib/db";
 import { getProjects } from "@/lib/api";
-import { mapProjectRow } from "@/lib/row-mapper";
 import { getSession, projectsManagedBy, projectsAllocatedTo } from "@/lib/auth";
 import { canSeeProjectFinancials, redactProjectFinancials } from "@/lib/permissions";
 import { computeProjectHealth, computeIncompleteReasons } from "@/lib/project-health";
+import { effectiveAllocationPercent, todayIST } from "@/lib/allocations";
+
+export const dynamic = "force-dynamic";
 
 export const metadata = {
   title: "PM Dashboard | PMT",
 };
 
 export default async function PMTDashboardPage() {
-  // Fetch active projects
-  const activeProjectRows = await projectDb("projects")
-    .whereIn("status", ["initiated", "active", "on_hold"])
-    .orderBy("start_date", "asc");
-
-  const session = await getSession();
+  const [fullProjects, session] = await Promise.all([getProjects(), getSession()]);
   const viewer = session ? { role: session.role, userId: session.userId } : null;
 
   const isAdmin = session?.role === "admin" || Boolean(session?.additionalRoles?.includes("admin"));
-  const allProjects = activeProjectRows.map((r: any) => mapProjectRow(r));
+  const allProjects = fullProjects.filter((p) =>
+    ["initiated", "planning", "active", "on_hold"].includes(String(p.status ?? "").toLowerCase())
+  );
 
   // Money is per project: the named PM sees their own projects' budget
   // and burn, an admin sees all of them, everyone else sees none. The
@@ -103,9 +102,13 @@ export default async function PMTDashboardPage() {
     const phase = p.currentPhase || "Discovery";
     phaseCounts[phase] = (phaseCounts[phase] || 0) + 1;
   }
-  const phaseDistribution = PHASES
-    .filter((ph) => (phaseCounts[ph] || 0) > 0)
-    .map((ph) => ({ name: ph, value: phaseCounts[ph] || 0 }));
+  const knownPhaseSet = new Set(PHASES);
+  const phaseDistribution = [
+    ...PHASES.filter((ph) => (phaseCounts[ph] || 0) > 0).map((ph) => ({ name: ph, value: phaseCounts[ph] || 0 })),
+    ...Object.entries(phaseCounts)
+      .filter(([ph, cnt]) => !knownPhaseSet.has(ph) && cnt > 0)
+      .map(([name, value]) => ({ name, value })),
+  ];
 
   // 2. Ticket priority breakdown (bar chart)
   let ticketPriorityBreakdown: { name: string; value: number }[] = [];
@@ -184,7 +187,6 @@ export default async function PMTDashboardPage() {
   }));
 
   // 5. Executive KPIs: Health, Group/Non-Group, Company Health, PM Health, AMS, Incomplete Info, Inactive Users
-  const fullProjects = await getProjects();
   const scopedFull = isAdmin
     ? fullProjects
     : fullProjects.filter((p) => managed.has(p.id) || allocated.has(p.id));
@@ -305,11 +307,21 @@ export default async function PMTDashboardPage() {
         .catch(() => []),
       projectDb("project_team_members as m")
         .join("projects as p", "p.id", "m.project_id")
+        .whereNull("p.scrapped_at")
         .whereNotIn("p.status", ["closed", "cancelled", "scrapped"])
         .andWhere(function () {
           this.where("m.is_active", true).orWhereNull("m.is_active");
         })
-        .select("m.employee_id", "m.user_name", "m.allocation_percent")
+        .select(
+          "m.employee_id",
+          "m.user_name",
+          "m.allocation_percent",
+          "m.start_date",
+          "m.end_date",
+          "m.allocation_periods",
+          "p.start_date as project_start_date",
+          "p.planned_end_date as project_planned_end_date"
+        )
         .catch(() => []),
     ]);
 
@@ -320,10 +332,12 @@ export default async function PMTDashboardPage() {
       lastLoginAt: u.last_login_at ? new Date(u.last_login_at).toISOString().slice(0, 10) : null,
     }));
 
+    const todayStr = todayIST();
     const allocByEmp = new Map<string, number>();
     const allocByName = new Map<string, number>();
     for (const a of allocRows as any[]) {
-      const pct = Number(a.allocation_percent ?? 0);
+      const pct = effectiveAllocationPercent(a, { asOf: todayStr });
+      if (pct === null) continue;
       if (a.employee_id) {
         const k = String(a.employee_id).trim();
         allocByEmp.set(k, (allocByEmp.get(k) ?? 0) + pct);

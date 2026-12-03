@@ -76,7 +76,12 @@ export default function NewProjectPage() {
   const errors = useMemo(() => {
     const e: Partial<Record<keyof Draft, string>> = {};
     if (!draft.name.trim()) e.name = "Give the project a name.";
-    if (draft.startDate && draft.plannedEndDate && draft.plannedEndDate < draft.startDate) {
+    if (!draft.startDate) {
+      e.startDate = "Start date is required.";
+    }
+    if (!draft.plannedEndDate) {
+      e.plannedEndDate = "Planned end date is required.";
+    } else if (draft.startDate && draft.plannedEndDate < draft.startDate) {
       e.plannedEndDate = "The end date is before the start date.";
     }
     if (draft.budgetInr && (!Number.isFinite(Number(draft.budgetInr)) || Number(draft.budgetInr) < 0)) {
@@ -222,12 +227,15 @@ export default function NewProjectPage() {
               <Input
                 label="Start date"
                 type="date"
+                required
                 value={draft.startDate}
                 onChange={(e) => set("startDate", e.target.value)}
+                error={show("startDate")}
               />
               <Input
                 label="Planned end"
                 type="date"
+                required
                 value={draft.plannedEndDate}
                 min={draft.startDate || undefined}
                 onChange={(e) => set("plannedEndDate", e.target.value)}

@@ -309,14 +309,14 @@ export async function POST(req: Request, context: Params) {
       bandNote = "Non-Darwinbox external resource (custom CTC / daily cost)";
     }
 
-    // Default dates from project if not explicitly supplied
+    // Default dates from project if not explicitly supplied, and enforce mandatory + project bounds
     const projectStart = project.start_date ? toDateInput(String(project.start_date)) : null;
     const projectEnd = (project.planned_end_date || project.actual_end_date)
       ? toDateInput(String(project.planned_end_date || project.actual_end_date))
       : null;
 
-    let startDate = toDateInput(body.startDate as string) || projectStart || null;
-    let endDate = toDateInput(body.endDate as string) || projectEnd || null;
+    let startDate = toDateInput(body.startDate as string) || null;
+    let endDate = toDateInput(body.endDate as string) || null;
     let allocationPercent = Number(body.allocationPercent ?? 100);
     const allocationPeriods = parseAllocationPeriods(body.allocationPeriods);
     const hasPeriods = Boolean(allocationPeriods && allocationPeriods.length > 0);
@@ -327,6 +327,36 @@ export async function POST(req: Request, context: Params) {
       if (pStarts.length > 0) startDate = pStarts[0];
       if (pEnds.length > 0) endDate = pEnds[pEnds.length - 1];
     }
+
+    const dateErrors: string[] = [];
+    if (!startDate || !endDate) {
+      dateErrors.push("Allocation From Date and To Date are mandatory.");
+    } else if (endDate < startDate) {
+      dateErrors.push("Allocation To Date cannot be before From Date.");
+    }
+    if (projectStart && startDate && startDate < projectStart) {
+      dateErrors.push(`Allocation From Date (${startDate}) cannot be before the project start date (${projectStart}).`);
+    }
+    if (projectEnd && endDate && endDate > projectEnd) {
+      dateErrors.push(`Allocation To Date (${endDate}) cannot be after the project end date (${projectEnd}).`);
+    }
+    if (hasPeriods && allocationPeriods) {
+      for (const p of allocationPeriods) {
+        if (!p.startDate || !p.endDate) {
+          dateErrors.push("Every allocation period must have a From Date and To Date.");
+          break;
+        }
+        if (projectStart && p.startDate < projectStart) {
+          dateErrors.push(`Period start (${p.startDate}) cannot be before project start date (${projectStart}).`);
+          break;
+        }
+        if (projectEnd && p.endDate > projectEnd) {
+          dateErrors.push(`Period end (${p.endDate}) cannot be after project end date (${projectEnd}).`);
+          break;
+        }
+      }
+    }
+    if (dateErrors.length > 0) return validationError(dateErrors);
 
     // Allocation is a claim on somebody's whole week, not just this project's
     const identifierForAllocation = employeeRecord?.employee_id

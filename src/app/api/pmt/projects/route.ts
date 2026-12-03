@@ -126,6 +126,12 @@ export async function POST(req: Request) {
     if (!body?.name || typeof body.name !== "string" || !body.name.trim()) {
       return NextResponse.json({ error: "Project name is required" }, { status: 400 });
     }
+    if (!body?.startDate || !body?.plannedEndDate) {
+      return NextResponse.json({ error: "Project start date and planned end date are required" }, { status: 400 });
+    }
+    if (String(body.plannedEndDate) < String(body.startDate)) {
+      return NextResponse.json({ error: "Planned end date cannot be before start date" }, { status: 400 });
+    }
 
     // Generate sequential project code
     // The highest PRJ number, not the newest row — imported projects are

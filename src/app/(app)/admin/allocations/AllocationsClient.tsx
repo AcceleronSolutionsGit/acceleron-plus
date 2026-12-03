@@ -32,7 +32,7 @@ export function AllocationsClient() {
   const [department, setDepartment] = useState("");
   const [location, setLocation] = useState("");
   const [search, setSearch] = useState("");
-  const [asOf, setAsOf] = useState("");
+  const [asOf, setAsOf] = useState(() => new Date().toISOString().slice(0, 10));
   const [includeInactive, setIncludeInactive] = useState(false);
   const [onlyProblems, setOnlyProblems] = useState(false);
   const [allocFilter, setAllocFilter] = useState<AllocFilter>("all");

@@ -169,13 +169,17 @@ export function ProjectEditClient({ project, permissions }: { project: Project, 
   const show = (key: keyof typeof draft) => {
     if (!touched && !submitting) return undefined;
     if (key === "name" && !draft.name.trim()) return "Name is required";
-    if (key === "plannedEndDate" && draft.startDate && draft.plannedEndDate && draft.plannedEndDate < draft.startDate) {
-      return "End date must be after start date";
+    if (key === "startDate" && !draft.startDate) return "Start date is required";
+    if (key === "plannedEndDate") {
+      if (!draft.plannedEndDate) return "Planned end date is required";
+      if (draft.startDate && draft.plannedEndDate < draft.startDate) {
+        return "End date must be after start date";
+      }
     }
     return undefined;
   };
 
-  const isValid = !show("name") && !show("plannedEndDate");
+  const isValid = !show("name") && !show("startDate") && !show("plannedEndDate");
 
   const submit = async (e?: React.FormEvent) => {
     e?.preventDefault();
@@ -471,12 +475,15 @@ export function ProjectEditClient({ project, permissions }: { project: Project, 
                 <Input
                   label="Start date"
                   type="date"
+                  required
                   value={draft.startDate}
                   onChange={(e) => set("startDate", e.target.value)}
+                  error={show("startDate")}
                 />
                 <Input
                   label="Planned end"
                   type="date"
+                  required
                   value={draft.plannedEndDate}
                   min={draft.startDate || undefined}
                   onChange={(e) => set("plannedEndDate", e.target.value)}

@@ -860,9 +860,14 @@ export function DashboardClient({
                         Over-utilised (&gt;100%), 100% allocated, and under-utilised (&lt;100%)
                       </p>
                     </div>
-                    <Link href="/admin/allocations" className="text-xs font-semibold text-navy-600 hover:underline shrink-0">
-                      Manage →
-                    </Link>
+                    <div className="flex items-center gap-3 shrink-0">
+                      <Link href="/pmt/allocation-report" className="text-xs font-semibold text-blue-700 hover:underline">
+                        Full Report →
+                      </Link>
+                      <Link href="/admin/allocations" className="text-xs font-semibold text-navy-600 hover:underline">
+                        Manage →
+                      </Link>
+                    </div>
                   </div>
 
                   {/* Filter pills */}

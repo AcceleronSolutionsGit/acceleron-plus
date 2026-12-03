@@ -411,6 +411,12 @@ export function Sidebar({ user, hasDirectReports = false }: { user: User; hasDir
                   isCollapsed={isCollapsed}
                 />
                 <NavItem
+                  href="/pmt/allocation-report"
+                  icon={<UserPlusIcon />}
+                  label="Allocation Report"
+                  isCollapsed={isCollapsed}
+                />
+                <NavItem
                   href="/pmt/governance"
                   icon={<ShieldIcon />}
                   label="Governance"
