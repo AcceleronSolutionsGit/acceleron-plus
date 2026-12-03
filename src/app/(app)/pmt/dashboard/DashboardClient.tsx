@@ -106,6 +106,7 @@ export function DashboardClient({
     ams: { count: number; tickets: number; billing: number };
     incompleteCount: number;
     inactiveUsers: Array<{ id: string; fullName: string; email: string; lastLoginAt: string | null }>;
+    utilAsOfDate?: string;
     underUtilisedResources?: Array<{ employeeId: string; fullName: string; department: string | null; totalPercent: number }>;
     fullyUtilisedResources?: Array<{ employeeId: string; fullName: string; department: string | null; totalPercent: number }>;
     overUtilisedResources?: Array<{ employeeId: string; fullName: string; department: string | null; totalPercent: number }>;
@@ -857,6 +858,7 @@ export function DashboardClient({
                         Resource Utilisation
                       </h3>
                       <p className="text-[11px] text-navy-400 mt-0.5">
+                        {executiveKpis?.utilAsOfDate ? `As of ${executiveKpis.utilAsOfDate} · ` : ""}
                         Over-utilised (&gt;100%), 100% allocated, and under-utilised (&lt;100%)
                       </p>
                     </div>

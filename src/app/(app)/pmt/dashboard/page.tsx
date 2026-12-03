@@ -311,7 +311,9 @@ export default async function PMTDashboardPage() {
       projectDb("project_team_members as m")
         .join("projects as p", "p.id", "m.project_id")
         .whereNull("p.scrapped_at")
-        .whereNotIn("p.status", ["closed", "cancelled", "scrapped"])
+        .andWhere(function () {
+          this.whereNull("p.status").orWhereNotIn("p.status", ["closed", "cancelled", "scrapped"]);
+        })
         .andWhere(function () {
           this.where("m.is_active", true).orWhereNull("m.is_active");
         })
@@ -372,6 +374,7 @@ export default async function PMTDashboardPage() {
       .sort((a, b) => b.totalPercent - a.totalPercent || a.fullName.localeCompare(b.fullName));
   }
 
+  const utilAsOfDate = todayIST();
   const executiveKpis = {
     healthCounts,
     classCounts,
@@ -380,6 +383,7 @@ export default async function PMTDashboardPage() {
     ams: { count: amsCount, tickets: amsTickets, billing: amsBilling },
     incompleteCount,
     inactiveUsers,
+    utilAsOfDate,
     underUtilisedResources,
     fullyUtilisedResources,
     overUtilisedResources,
