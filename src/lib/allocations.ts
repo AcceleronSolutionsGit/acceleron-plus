@@ -195,6 +195,95 @@ export function effectiveAllocationPercent(
   return basePct;
 }
 
+function normalizeEmployeeName(name: string): string {
+  return name.trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+/**
+ * Builds a resolver that maps any `project_team_members` row (`employee_id`,
+ * `user_id`, or `user_name`) to a single canonical `employee_master.employee_id`.
+ * Prevents partial-match bugs where one assignment has `employee_id` set and
+ * other assignments for the same person only have `user_id` or `user_name`.
+ */
+export function buildEmployeeResolver(
+  employees: Array<{
+    employee_id?: unknown;
+    full_name?: unknown;
+    company_email_id?: unknown;
+  }>,
+  users: Array<{
+    id?: unknown;
+    darwinbox_ref?: unknown;
+    email?: unknown;
+    full_name?: unknown;
+  }> = []
+) {
+  const empByIdLower = new Map<string, string>();
+  const empByEmailLower = new Map<string, string>();
+  const empByNameLower = new Map<string, string | null>();
+
+  for (const e of employees) {
+    const empId = e.employee_id ? String(e.employee_id).trim() : "";
+    if (!empId) continue;
+    empByIdLower.set(empId.toLowerCase(), empId);
+
+    const email = e.company_email_id ? String(e.company_email_id).trim().toLowerCase() : "";
+    if (email) empByEmailLower.set(email, empId);
+
+    const name = e.full_name ? normalizeEmployeeName(String(e.full_name)) : "";
+    if (name) {
+      if (!empByNameLower.has(name)) {
+        empByNameLower.set(name, empId);
+      } else if (empByNameLower.get(name) !== empId) {
+        // Ambiguous duplicate name: only match via employee_id / user_id
+        empByNameLower.set(name, null);
+      }
+    }
+  }
+
+  const userIdToEmpId = new Map<string, string>();
+  for (const u of users) {
+    const uid = u.id ? String(u.id).trim() : "";
+    if (!uid) continue;
+
+    const ref = u.darwinbox_ref ? String(u.darwinbox_ref).trim().toLowerCase() : "";
+    const email = u.email ? String(u.email).trim().toLowerCase() : "";
+    const name = u.full_name ? normalizeEmployeeName(String(u.full_name)) : "";
+
+    const resolved =
+      (ref ? empByIdLower.get(ref) : undefined) ??
+      (email ? empByEmailLower.get(email) : undefined) ??
+      (name ? empByNameLower.get(name) ?? undefined : undefined);
+
+    if (resolved) {
+      userIdToEmpId.set(uid, resolved);
+    }
+  }
+
+  return function resolveEmployeeId(row: {
+    employee_id?: unknown;
+    user_id?: unknown;
+    user_name?: unknown;
+  }): string | null {
+    if (row.employee_id) {
+      const empKey = String(row.employee_id).trim().toLowerCase();
+      const matched = empByIdLower.get(empKey);
+      if (matched) return matched;
+    }
+    if (row.user_id) {
+      const uid = String(row.user_id).trim();
+      const matched = userIdToEmpId.get(uid);
+      if (matched) return matched;
+    }
+    if (row.user_name) {
+      const nameKey = normalizeEmployeeName(String(row.user_name));
+      const matched = empByNameLower.get(nameKey);
+      if (matched) return matched;
+    }
+    return null;
+  };
+}
+
 function stateFor(total: number, projectCount: number): AllocationState {
   if (projectCount === 0 || total === 0) return "bench";
   if (total > 100) return "over";
@@ -269,37 +358,49 @@ export async function buildAllocationReport(
   const allocationsByEmployee = new Map<string, AllocationEntry[]>();
 
   if (employeeIds.length > 0) {
-    const assignments = (await projectDb("project_team_members as ptm")
-      .join("projects as p", "p.id", "ptm.project_id")
-      .whereIn("ptm.employee_id", employeeIds)
-      .andWhere("ptm.is_active", true)
-      .whereNull("p.scrapped_at")
-      .whereNotIn("p.status", DEAD_STATUSES)
-      .select(
-        "ptm.employee_id",
-        "ptm.project_id",
-        "ptm.role_in_project",
-        "ptm.allocation_percent",
-        "ptm.start_date",
-        "ptm.end_date",
-        "ptm.allocation_periods",
-        "p.code",
-        "p.name",
-        "p.status",
-        "p.client_company_name",
-        "p.start_date as project_start_date",
-        "p.planned_end_date as project_planned_end_date"
-      )
-      .catch(() => [])) as Record<string, unknown>[];
+    const [allUsers, assignments] = await Promise.all([
+      identityDb("users")
+        .select("id", "darwinbox_ref", "email", "full_name")
+        .catch(() => [] as Record<string, unknown>[]),
+      projectDb("project_team_members as ptm")
+        .join("projects as p", "p.id", "ptm.project_id")
+        .andWhere(function () {
+          this.where("ptm.is_active", true).orWhereNull("ptm.is_active");
+        })
+        .whereNull("p.scrapped_at")
+        .whereNotIn("p.status", DEAD_STATUSES)
+        .select(
+          "ptm.employee_id",
+          "ptm.user_id",
+          "ptm.user_name",
+          "ptm.project_id",
+          "ptm.role_in_project",
+          "ptm.allocation_percent",
+          "ptm.start_date",
+          "ptm.end_date",
+          "ptm.allocation_periods",
+          "p.code",
+          "p.name",
+          "p.status",
+          "p.client_company_name",
+          "p.start_date as project_start_date",
+          "p.planned_end_date as project_planned_end_date"
+        )
+        .catch(() => [] as Record<string, unknown>[]),
+    ]);
+
+    const resolveEmployeeId = buildEmployeeResolver(employees, allUsers);
 
     for (const row of assignments) {
+      const employeeId = resolveEmployeeId(row);
+      if (!employeeId) continue;
+
       const effectivePct = effectiveAllocationPercent(row, { asOf, from, to });
       if (effectivePct === null) continue;
 
       const start = toDateInput(row.start_date as string) || toDateInput(row.project_start_date as string) || null;
       const end = toDateInput(row.end_date as string) || toDateInput(row.project_planned_end_date as string) || null;
 
-      const employeeId = String(row.employee_id);
       const list = allocationsByEmployee.get(employeeId) ?? [];
       list.push({
         projectId: String(row.project_id),

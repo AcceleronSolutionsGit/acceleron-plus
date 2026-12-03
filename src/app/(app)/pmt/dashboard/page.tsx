@@ -5,7 +5,7 @@ import { getProjects } from "@/lib/api";
 import { getSession, projectsManagedBy, projectsAllocatedTo } from "@/lib/auth";
 import { canSeeProjectFinancials, redactProjectFinancials } from "@/lib/permissions";
 import { computeProjectHealth, computeIncompleteReasons } from "@/lib/project-health";
-import { effectiveAllocationPercent, todayIST } from "@/lib/allocations";
+import { buildEmployeeResolver, effectiveAllocationPercent, todayIST } from "@/lib/allocations";
 
 export const dynamic = "force-dynamic";
 
@@ -291,7 +291,7 @@ export default async function PMTDashboardPage() {
   if (isAdmin) {
     const cutoff = new Date();
     cutoff.setDate(cutoff.getDate() - 30);
-    const [userRows, empRows, allocRows] = await Promise.all([
+    const [userRows, allUsers, empRows, allocRows] = await Promise.all([
       identityDb("users")
         .where("is_active", true)
         .andWhere(function () {
@@ -301,9 +301,12 @@ export default async function PMTDashboardPage() {
         .orderByRaw("last_login_at ASC NULLS FIRST")
         .limit(50)
         .catch(() => []),
+      identityDb("users")
+        .select("id", "darwinbox_ref", "email", "full_name")
+        .catch(() => []),
       identityDb("employee_master")
         .where("is_active", true)
-        .select("employee_id", "full_name", "department")
+        .select("employee_id", "full_name", "company_email_id", "department")
         .catch(() => []),
       projectDb("project_team_members as m")
         .join("projects as p", "p.id", "m.project_id")
@@ -314,6 +317,7 @@ export default async function PMTDashboardPage() {
         })
         .select(
           "m.employee_id",
+          "m.user_id",
           "m.user_name",
           "m.allocation_percent",
           "m.start_date",
@@ -333,25 +337,20 @@ export default async function PMTDashboardPage() {
     }));
 
     const todayStr = todayIST();
+    const resolveEmployeeId = buildEmployeeResolver(empRows as any[], allUsers as any[]);
     const allocByEmp = new Map<string, number>();
-    const allocByName = new Map<string, number>();
     for (const a of allocRows as any[]) {
       const pct = effectiveAllocationPercent(a, { asOf: todayStr });
       if (pct === null) continue;
-      if (a.employee_id) {
-        const k = String(a.employee_id).trim();
-        allocByEmp.set(k, (allocByEmp.get(k) ?? 0) + pct);
-      }
-      if (a.user_name) {
-        const n = String(a.user_name).trim().toLowerCase();
-        allocByName.set(n, (allocByName.get(n) ?? 0) + pct);
-      }
+      const canonicalEmpId = resolveEmployeeId(a);
+      if (!canonicalEmpId) continue;
+      allocByEmp.set(canonicalEmpId, (allocByEmp.get(canonicalEmpId) ?? 0) + pct);
     }
 
     const allResourceUtil = (empRows as any[]).map((e) => {
       const empId = String(e.employee_id || "").trim();
       const name = String(e.full_name || "Unknown");
-      const totalPercent = allocByEmp.get(empId) ?? allocByName.get(name.toLowerCase()) ?? 0;
+      const totalPercent = allocByEmp.get(empId) ?? 0;
       return {
         employeeId: empId,
         fullName: name,
