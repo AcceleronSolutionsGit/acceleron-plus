@@ -107,7 +107,7 @@ module.exports = {
     },
 
     {
-      // Daily timesheet reminders to all active project members who haven't logged today.
+      // Daily timesheet submission reminders to all active project members who haven't logged today.
       // Runs daily at 5:30 PM (17:30). Cron uses the server's timezone.
       name: "acceleron-timesheet-reminder",
       cwd: __dirname,
@@ -123,6 +123,25 @@ module.exports = {
       time: true,
       out_file: path.join(__dirname, "logs/timesheet-reminder.out.log"),
       error_file: path.join(__dirname, "logs/timesheet-reminder.err.log"),
+    },
+
+    {
+      // Weekly timesheet approval summary sent once a week (Mondays at 9:00 AM) to
+      // respective Project Managers and Reporting Managers for pending submissions.
+      name: "acceleron-timesheet-approval-digest",
+      cwd: __dirname,
+      script: path.join(__dirname, "scripts/timesheet-reminder-cron.js"),
+      exec_mode: "fork",
+      instances: 1,
+      autorestart: false,
+      cron_restart: "0 9 * * 1", // 09:00 every Monday
+      env: {
+        NODE_ENV: "production",
+        REMINDER_URL: `http://127.0.0.1:${PORT}${BASE_PATH}/api/cron/timesheet-approval-digest`,
+      },
+      time: true,
+      out_file: path.join(__dirname, "logs/timesheet-approval-digest.out.log"),
+      error_file: path.join(__dirname, "logs/timesheet-approval-digest.err.log"),
     },
   ],
 };

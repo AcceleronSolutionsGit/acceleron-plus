@@ -106,6 +106,21 @@ export async function PATCH(req: Request, context: Params) {
 
     if (body.startDate !== undefined && updates.start_date === undefined) updates.start_date = toDateInput(body.startDate as string) || null;
     if (body.endDate !== undefined && updates.end_date === undefined) updates.end_date = toDateInput(body.endDate as string) || null;
+
+    // Keep allocation_periods from going stale when dates or % are updated
+    // without passing allocationPeriods.
+    if (
+      body.allocationPeriods === undefined &&
+      existing.allocation_periods &&
+      (updates.start_date !== undefined ||
+        updates.end_date !== undefined ||
+        updates.allocation_percent !== undefined)
+    ) {
+      const prevPeriods = parseAllocationPeriods(existing.allocation_periods);
+      if (prevPeriods && prevPeriods.length <= 1) {
+        updates.allocation_periods = null;
+      }
+    }
     if (body.notes !== undefined) updates.notes = String(body.notes).trim() || null;
     if (body.isActive !== undefined) updates.is_active = Boolean(body.isActive);
 

@@ -393,7 +393,8 @@ export async function POST(req: Request) {
         const isSubmitterPm = pmMap.get(projectId)?.has(userId) ?? false;
 
         if (isSubmitterPm) {
-          // PM self-approval is not allowed — route directly to their RM
+          // PM self-approval is not allowed — route directly to their RM.
+          // Weekly approval emails are sent by /api/cron/timesheet-approval-digest; keep immediate ping in-app only.
           if (rmUserId) {
             await notify({
               project: projectId,
@@ -405,6 +406,7 @@ export async function POST(req: Request) {
               actorUserId: userId,
               actionUrl: `/admin/timesheets?project=${projectId}`,
               dedupeKey: `timesheet_submit_rm:${projectId}:${userId}:${logDate}`,
+              inAppOnly: true,
             });
           }
         } else {
@@ -418,6 +420,7 @@ export async function POST(req: Request) {
             actorUserId: userId,
             actionUrl: `/admin/timesheets?project=${projectId}`,
             dedupeKey: `timesheet_submit:${projectId}:${userId}:${logDate}`,
+            inAppOnly: true,
           });
         }
       } catch {

@@ -140,10 +140,28 @@ export function effectiveAllocationPercent(
   },
   opts: { asOf?: string | null; from?: string | null; to?: string | null }
 ): number | null {
-  const start = toDateInput(row.start_date as string) || toDateInput(row.project_start_date as string) || null;
-  const end = toDateInput(row.end_date as string) || toDateInput(row.project_planned_end_date as string) || null;
-  const periods = parseAllocationPeriods(row.allocation_periods);
+  const rowStart = toDateInput(row.start_date as string) || null;
+  const rowEnd = toDateInput(row.end_date as string) || null;
+  const start = rowStart || toDateInput(row.project_start_date as string) || null;
+  const end = rowEnd || toDateInput(row.project_planned_end_date as string) || null;
+  const rawPeriods = parseAllocationPeriods(row.allocation_periods);
   const basePct = Number(row.allocation_percent ?? 0);
+
+  // Ignore stale allocation_periods if the row's own start_date/end_date/allocation_percent
+  // was updated without rewriting allocation_periods.
+  let periods = rawPeriods;
+  if (periods && periods.length > 0 && rowStart && rowEnd) {
+    if (
+      periods.length === 1 &&
+      (periods[0].startDate !== rowStart ||
+        periods[0].endDate !== rowEnd ||
+        Number(periods[0].allocationPercent) !== basePct)
+    ) {
+      periods = null;
+    } else if (!periods.some((p) => overlapsRange(rowStart, rowEnd, p.startDate, p.endDate))) {
+      periods = null;
+    }
+  }
 
   // Range mode (from..to)
   if (opts.from && opts.to) {
@@ -216,6 +234,10 @@ export function buildEmployeeResolver(
     darwinbox_ref?: unknown;
     email?: unknown;
     full_name?: unknown;
+  }> = [],
+  assignments: Array<{
+    employee_id?: unknown;
+    user_id?: unknown;
   }> = []
 ) {
   const empByIdLower = new Map<string, string>();
@@ -260,19 +282,31 @@ export function buildEmployeeResolver(
     }
   }
 
+  // Self-seed (user_id -> employee_id) from any team-member row that carries both,
+  // so sibling rows that only carry user_id resolve cleanly even if email/name differ.
+  for (const a of assignments) {
+    const uid = a.user_id ? String(a.user_id).trim() : "";
+    const empRaw = a.employee_id ? String(a.employee_id).trim().toLowerCase() : "";
+    if (!uid || !empRaw || userIdToEmpId.has(uid)) continue;
+    const canonical = empByIdLower.get(empRaw);
+    if (canonical) {
+      userIdToEmpId.set(uid, canonical);
+    }
+  }
+
   return function resolveEmployeeId(row: {
     employee_id?: unknown;
     user_id?: unknown;
     user_name?: unknown;
   }): string | null {
     if (row.employee_id) {
-      const empKey = String(row.employee_id).trim().toLowerCase();
-      const matched = empByIdLower.get(empKey);
+      const empRaw = String(row.employee_id).trim();
+      const matched = empByIdLower.get(empRaw.toLowerCase()) ?? userIdToEmpId.get(empRaw);
       if (matched) return matched;
     }
     if (row.user_id) {
       const uid = String(row.user_id).trim();
-      const matched = userIdToEmpId.get(uid);
+      const matched = userIdToEmpId.get(uid) ?? empByIdLower.get(uid.toLowerCase());
       if (matched) return matched;
     }
     if (row.user_name) {
@@ -368,7 +402,9 @@ export async function buildAllocationReport(
           this.where("ptm.is_active", true).orWhereNull("ptm.is_active");
         })
         .whereNull("p.scrapped_at")
-        .whereNotIn("p.status", DEAD_STATUSES)
+        .andWhere(function () {
+          this.whereNull("p.status").orWhereNotIn("p.status", DEAD_STATUSES);
+        })
         .select(
           "ptm.employee_id",
           "ptm.user_id",
@@ -389,7 +425,7 @@ export async function buildAllocationReport(
         .catch(() => [] as Record<string, unknown>[]),
     ]);
 
-    const resolveEmployeeId = buildEmployeeResolver(employees, allUsers);
+    const resolveEmployeeId = buildEmployeeResolver(employees, allUsers, assignments);
 
     for (const row of assignments) {
       const employeeId = resolveEmployeeId(row);

@@ -339,7 +339,11 @@ export default async function PMTDashboardPage() {
     }));
 
     const todayStr = todayIST();
-    const resolveEmployeeId = buildEmployeeResolver(empRows as any[], allUsers as any[]);
+    const resolveEmployeeId = buildEmployeeResolver(
+      empRows as any[],
+      allUsers as any[],
+      allocRows as any[]
+    );
     const allocByEmp = new Map<string, number>();
     for (const a of allocRows as any[]) {
       const pct = effectiveAllocationPercent(a, { asOf: todayStr });

@@ -28,6 +28,8 @@ const PUBLIC_PATHS = [
   "/api/integrations/darwinbox/autosync",
   // Timesheet reminder scheduler — authenticated in the handler via CRON_SECRET / x-sweep-token.
   "/api/cron/timesheet-reminders",
+  // Weekly manager timesheet approval digest — authenticated via CRON_SECRET / x-sweep-token.
+  "/api/cron/timesheet-approval-digest",
 ];
 
 /** Path prefixes only an admin may open. */
