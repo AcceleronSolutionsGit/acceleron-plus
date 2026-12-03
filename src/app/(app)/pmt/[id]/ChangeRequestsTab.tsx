@@ -9,6 +9,21 @@ import { Input, Textarea, Select } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
 import { withBase } from "@/lib/base-path";
 
+export interface ChangeRequestAssignee {
+  id?: string;
+  userId: string | null;
+  employeeId: string | null;
+  userName: string;
+}
+
+export interface TeamMemberOption {
+  id: string;
+  userId: string | null;
+  employeeId: string | null;
+  userName: string;
+  roleInProject?: string;
+}
+
 export interface ChangeRequestItem {
   id: string;
   projectId: string;
@@ -33,6 +48,7 @@ export interface ChangeRequestItem {
   approvedAt: string | null;
   createdAt: string;
   updatedAt: string;
+  assignees?: ChangeRequestAssignee[];
 }
 
 export interface ChangeRequestsSummary {
@@ -73,6 +89,12 @@ export function ChangeRequestsTab({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // Team & Assignee Modal State
+  const [teamMembers, setTeamMembers] = useState<TeamMemberOption[]>([]);
+  const [assignModalCr, setAssignModalCr] = useState<ChangeRequestItem | null>(null);
+  const [assignDraft, setAssignDraft] = useState<ChangeRequestAssignee[]>([]);
+  const [savingAssignees, setSavingAssignees] = useState(false);
 
   const [form, setForm] = useState({
     title: "",
@@ -120,6 +142,76 @@ export function ChangeRequestsTab({
   useEffect(() => {
     loadChangeRequests();
   }, [loadChangeRequests]);
+
+  useEffect(() => {
+    let active = true;
+    fetch(withBase(`/api/pmt/projects/${projectId}/team`), { cache: "no-store" })
+      .then((res) => res.json())
+      .then((data) => {
+        if (active && data.success && Array.isArray(data.team)) {
+          setTeamMembers(data.team);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [projectId]);
+
+  const matchesAssignee = (a: ChangeRequestAssignee, m: TeamMemberOption) =>
+    Boolean(
+      (m.userId && a.userId === m.userId) ||
+        (m.employeeId && a.employeeId === m.employeeId) ||
+        a.userName === m.userName
+    );
+
+  const openAssignModal = (cr: ChangeRequestItem) => {
+    setAssignModalCr(cr);
+    setAssignDraft(cr.assignees ? [...cr.assignees] : []);
+  };
+
+  const toggleAssignDraft = (member: TeamMemberOption) => {
+    setAssignDraft((prev) => {
+      if (prev.some((a) => matchesAssignee(a, member))) {
+        return prev.filter((a) => !matchesAssignee(a, member));
+      }
+      return [
+        ...prev,
+        {
+          userId: member.userId,
+          employeeId: member.employeeId,
+          userName: member.userName,
+        },
+      ];
+    });
+  };
+
+  const handleSaveAssignees = async () => {
+    if (!assignModalCr) return;
+    try {
+      setSavingAssignees(true);
+      setError("");
+      const res = await fetch(
+        withBase(`/api/pmt/projects/${projectId}/change-requests/${assignModalCr.id}`),
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ assignees: assignDraft }),
+        }
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || `Failed to update assignees (HTTP ${res.status})`);
+      }
+      setAssignModalCr(null);
+      setNotice(`Updated assignees for ${assignModalCr.crNumber}.`);
+      await loadChangeRequests();
+    } catch (err: any) {
+      setError(err.message || "Failed to update assignees.");
+    } finally {
+      setSavingAssignees(false);
+    }
+  };
 
   // Open modal with clean defaults
   const handleOpenAddModal = () => {
@@ -420,6 +512,7 @@ export function ChangeRequestsTab({
                   <th className="py-3 px-4">Status</th>
                   <th className="py-3 px-4">Order Value</th>
                   <th className="py-3 px-4">Planned vs Actual Hours</th>
+                  <th className="py-3 px-4">Assigned Team</th>
                   <th className="py-3 px-4">PO / Document</th>
                   <th className="py-3 px-4">Date Added</th>
                   {canManage && <th className="py-3 px-4 text-right">Actions</th>}
@@ -533,6 +626,35 @@ export function ChangeRequestsTab({
                             ? `${(cr.plannedHours - cr.actualHours).toFixed(1)} hrs remaining`
                             : `${Math.abs(cr.plannedHours - cr.actualHours).toFixed(1)} hrs over plan`}
                         </span>
+                      </td>
+
+                      {/* Assigned Team */}
+                      <td className="py-3.5 px-4 max-w-[200px]">
+                        <div className="flex flex-wrap items-center gap-1">
+                          {cr.assignees && cr.assignees.length > 0 ? (
+                            cr.assignees.map((a, idx) => (
+                              <span
+                                key={a.id || `${a.userName}-${idx}`}
+                                className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-navy-50 text-navy-700 border border-navy-200/70 truncate max-w-[140px]"
+                                title={a.userName}
+                              >
+                                {a.userName}
+                              </span>
+                            ))
+                          ) : (
+                            <span className="text-xs text-neutral-400 italic">Unassigned</span>
+                          )}
+                          {canManage && (
+                            <button
+                              type="button"
+                              onClick={() => openAssignModal(cr)}
+                              className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold text-navy-700 bg-neutral-100 hover:bg-navy-100 border border-navy-200/70 transition-colors"
+                              title="Assign employees to this CR"
+                            >
+                              {cr.assignees && cr.assignees.length > 0 ? "Edit" : "+ Assign"}
+                            </button>
+                          )}
+                        </div>
                       </td>
 
                       {/* PO / Document Download */}
@@ -766,6 +888,77 @@ export function ChangeRequestsTab({
             </Button>
           </div>
         </form>
+      </Modal>
+
+      {/* ── 5. Assign Employees to CR Modal ── */}
+      <Modal
+        isOpen={Boolean(assignModalCr)}
+        onClose={() => setAssignModalCr(null)}
+        title={assignModalCr ? `Assign Employees — ${assignModalCr.crNumber}` : "Assign Employees"}
+      >
+        <div className="space-y-4">
+          <p className="text-xs text-navy-600">
+            Assigned employees can log timesheet hours directly against{" "}
+            <span className="font-semibold text-navy-900">{assignModalCr?.title}</span>.
+          </p>
+
+          {teamMembers.length === 0 ? (
+            <p className="text-xs text-navy-500 py-4 text-center">
+              No team members are allocated to this project yet.
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-64 overflow-y-auto pr-1">
+              {teamMembers.map((member) => {
+                const checked = assignDraft.some((a) => matchesAssignee(a, member));
+                return (
+                  <label
+                    key={member.id}
+                    className={cn(
+                      "flex items-center gap-2 rounded-lg border px-3 py-2 text-xs cursor-pointer transition-colors",
+                      checked
+                        ? "border-navy-700 bg-navy-50 text-navy-900 font-medium"
+                        : "border-navy-900/10 bg-white text-navy-700 hover:bg-neutral-50"
+                    )}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => toggleAssignDraft(member)}
+                      className="rounded border-navy-300 text-navy-900 focus:ring-navy-700"
+                    />
+                    <span className="truncate">{member.userName}</span>
+                    {member.roleInProject && (
+                      <span className="ml-auto text-[10px] text-navy-500 shrink-0">
+                        {member.roleInProject}
+                      </span>
+                    )}
+                  </label>
+                );
+              })}
+            </div>
+          )}
+
+          <div className="flex items-center justify-end gap-2 pt-3 border-t border-neutral-100">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => setAssignModalCr(null)}
+              disabled={savingAssignees}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              onClick={handleSaveAssignees}
+              loading={savingAssignees}
+            >
+              Save Assignees
+            </Button>
+          </div>
+        </div>
       </Modal>
     </div>
   );

@@ -68,6 +68,13 @@ interface Task {
   loggedHours?: number;
 }
 
+interface ChangeRequestRef {
+  id: string;
+  crNumber: string;
+  title: string;
+  plannedHours: number;
+}
+
 interface Project {
   id: string;
   code: string;
@@ -78,12 +85,14 @@ interface Project {
   weeklyAllocatedHours: number;
   plannedDays?: number | null;
   tasks: Task[];
+  changeRequests?: ChangeRequestRef[];
 }
 
 interface Entry {
   id: string;
   projectId: string;
   wbsItemId: string | null;
+  changeRequestId?: string | null;
   logDate: string;
   hours: number;
   activityType: string;
@@ -97,6 +106,7 @@ const EXTRA_HOURS_START_DATE = "2026-11-25";
 interface ExtraHourPromptState {
   project: Project;
   task: Task | null;
+  changeRequest?: ChangeRequestRef | null;
   day: string;
   hours: number;
   activityType?: string;
@@ -170,22 +180,30 @@ export function MyTimesheetClient() {
     goToWeek(toISODate(d));
   };
 
-  // One row per project/task combination somebody might book against.
+  // One row per project / task / assigned change request combination somebody might book against.
   const rows = useMemo(() => {
-    const out: { key: string; project: Project; task: Task | null }[] = [];
+    const out: { key: string; project: Project; task: Task | null; changeRequest: ChangeRequestRef | null }[] = [];
     for (const project of projects) {
-      out.push({ key: `${project.id}:none`, project, task: null });
+      out.push({ key: `${project.id}:none`, project, task: null, changeRequest: null });
       for (const task of project.tasks) {
         if (!task.id) continue;
-        out.push({ key: `${project.id}:${task.id}`, project, task });
+        out.push({ key: `${project.id}:${task.id}`, project, task, changeRequest: null });
+      }
+      for (const cr of project.changeRequests ?? []) {
+        if (!cr.id) continue;
+        out.push({ key: `${project.id}:cr:${cr.id}`, project, task: null, changeRequest: cr });
       }
     }
     return out;
   }, [projects]);
 
-  const find = (projectId: string, wbsItemId: string | null, day: string) =>
+  const find = (projectId: string, wbsItemId: string | null, day: string, changeRequestId: string | null = null) =>
     entries.find(
-      (e) => e.projectId === projectId && (e.wbsItemId ?? null) === wbsItemId && e.logDate === day
+      (e) =>
+        e.projectId === projectId &&
+        (e.wbsItemId ?? null) === wbsItemId &&
+        (e.changeRequestId ?? null) === changeRequestId &&
+        e.logDate === day
     );
 
   const [extraPrompt, setExtraPrompt] = useState<ExtraHourPromptState | null>(null);
@@ -203,14 +221,16 @@ export function MyTimesheetClient() {
     day: string,
     value: string,
     activityType?: string,
-    extraHoursReason?: string | null
+    extraHoursReason?: string | null,
+    changeRequest?: ChangeRequestRef | null
   ) => {
     const hours = value === "" ? 0 : Number(value);
     if (!Number.isFinite(hours) || hours < 0 || hours > 24) {
       setError("Hours must be between 0 and 24.");
       return;
     }
-    const key = `${project.id}:${task?.id ?? "none"}:${day}`;
+    const crId = changeRequest?.id ?? null;
+    const key = `${project.id}:${crId ? `cr:${crId}` : task?.id ?? "none"}:${day}`;
     setSaving(key);
     setError("");
     setHint("");
@@ -221,9 +241,10 @@ export function MyTimesheetClient() {
         body: JSON.stringify({
           projectId: project.id,
           wbsItemId: task?.id ?? null,
+          changeRequestId: crId,
           logDate: day,
           hours,
-          activityType: activityType ?? find(project.id, task?.id ?? null, day)?.activityType,
+          activityType: activityType ?? find(project.id, task?.id ?? null, day, crId)?.activityType,
           extraHoursReason,
         }),
       });
@@ -242,9 +263,11 @@ export function MyTimesheetClient() {
     project: Project,
     task: Task | null,
     day: string,
-    nextVal: string
+    nextVal: string,
+    changeRequest: ChangeRequestRef | null = null
   ) => {
-    const currentEntry = find(project.id, task?.id ?? null, day);
+    const crId = changeRequest?.id ?? null;
+    const currentEntry = find(project.id, task?.id ?? null, day, crId);
     const currentHours = currentEntry?.hours ?? 0;
     const nextHours = nextVal === "" ? 0 : Number(nextVal);
     if (String(nextHours) === String(currentHours)) return;
@@ -255,7 +278,7 @@ export function MyTimesheetClient() {
     }
 
     if (nextHours === 0) {
-      void log(project, task, day, "0", undefined, null);
+      void log(project, task, day, "0", undefined, null, changeRequest);
       return;
     }
 
@@ -268,6 +291,7 @@ export function MyTimesheetClient() {
         openExtraPrompt({
           project,
           task,
+          changeRequest,
           day,
           hours: nextHours,
           activityType: currentEntry?.activityType,
@@ -278,7 +302,7 @@ export function MyTimesheetClient() {
       }
     }
 
-    void log(project, task, day, nextVal, undefined, currentEntry?.extraHoursReason ?? null);
+    void log(project, task, day, nextVal, undefined, currentEntry?.extraHoursReason ?? null, changeRequest);
   };
 
   const submitWeek = async () => {
@@ -325,6 +349,7 @@ export function MyTimesheetClient() {
           body: JSON.stringify({
             projectId: entry.projectId,
             wbsItemId: entry.wbsItemId,
+            changeRequestId: entry.changeRequestId ?? null,
             logDate: entry.logDate,
             hours: entry.hours,
             activityType: entry.activityType,
@@ -482,9 +507,10 @@ export function MyTimesheetClient() {
         <>
           {/* Mobile Card View (< md) */}
           <div className="space-y-3 md:hidden">
-            {rows.map(({ key, project, task }) => {
+            {rows.map(({ key, project, task, changeRequest }) => {
+              const crId = changeRequest?.id ?? null;
               const rowTotal = days.reduce(
-                (sum, day) => sum + (find(project.id, task?.id ?? null, day)?.hours ?? 0),
+                (sum, day) => sum + (find(project.id, task?.id ?? null, day, crId)?.hours ?? 0),
                 0
               );
               const dailyAlloc = project.dailyAllocatedHours ?? 8;
@@ -492,7 +518,17 @@ export function MyTimesheetClient() {
                 <Card key={`mob-${key}`} className="p-3.5 space-y-2.5">
                   <div className="flex items-start justify-between gap-2 pb-2 border-b border-neutral-100">
                     <div className="min-w-0">
-                      {task ? (
+                      {changeRequest ? (
+                        <>
+                          <div className="text-xs font-semibold text-navy-900 truncate flex items-center gap-1.5">
+                            <span className="px-1.5 py-0.2 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 font-mono text-[10px] shrink-0">
+                              {changeRequest.crNumber}
+                            </span>
+                            <span className="truncate">{changeRequest.title}</span>
+                          </div>
+                          <div className="text-[11px] text-navy-400 truncate">{project.code} · Change Request</div>
+                        </>
+                      ) : task ? (
                         <>
                           <div className="text-xs font-semibold text-navy-900 truncate">
                             {task.code && <span className="font-mono text-[10px] text-navy-500 mr-1">{task.code}</span>}
@@ -520,11 +556,11 @@ export function MyTimesheetClient() {
 
                   <div className="divide-y divide-neutral-100">
                     {days.map((day, i) => {
-                      const entry = find(project.id, task?.id ?? null, day);
+                      const entry = find(project.id, task?.id ?? null, day, crId);
                       const locked = entry?.status === "approved";
                       const isFuture = day > today;
                       const isToday = day === today;
-                      const cellKey = `${project.id}:${task?.id ?? "none"}:${day}`;
+                      const cellKey = `${project.id}:${crId ? `cr:${crId}` : task?.id ?? "none"}:${day}`;
                       const isEffectiveDate = day >= EXTRA_HOURS_START_DATE;
                       const isDailyExtra = isEffectiveDate && (entry?.hours ?? 0) > dailyAlloc;
                       return (
@@ -602,7 +638,7 @@ export function MyTimesheetClient() {
                                 key={`mob-${cellKey}:${entry?.hours ?? ""}:${inputResetKey}`}
                                 defaultValue={entry?.hours ?? ""}
                                 disabled={locked || isFuture || saving === cellKey}
-                                onBlur={(e) => handleCellBlur(project, task, day, e.target.value)}
+                                onBlur={(e) => handleCellBlur(project, task, day, e.target.value, changeRequest)}
                                 className={cn(
                                   "w-14 h-9 rounded-lg border px-1.5 text-center text-sm font-medium",
                                   isFuture
@@ -673,16 +709,29 @@ export function MyTimesheetClient() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-neutral-100">
-                {rows.map(({ key, project, task }) => {
+                {rows.map(({ key, project, task, changeRequest }) => {
+                  const crId = changeRequest?.id ?? null;
                   const rowTotal = days.reduce(
-                    (sum, day) => sum + (find(project.id, task?.id ?? null, day)?.hours ?? 0),
+                    (sum, day) => sum + (find(project.id, task?.id ?? null, day, crId)?.hours ?? 0),
                     0
                   );
                   const dailyAlloc = project.dailyAllocatedHours ?? 8;
                   return (
-                    <tr key={key} className={task ? "" : "bg-neutral-50/40"}>
+                    <tr key={key} className={task || changeRequest ? "" : "bg-neutral-50/40"}>
                       <td className="px-4 py-2">
-                        {task ? (
+                        {changeRequest ? (
+                          <div className="pl-4">
+                            <span className="text-sm text-navy-900 inline-flex items-center gap-1.5">
+                              <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">
+                                {changeRequest.crNumber}
+                              </span>
+                              <span>{changeRequest.title}</span>
+                            </span>
+                            <span className="block text-[10px] text-navy-400 mt-0.5">
+                              Change Request · Planned: {changeRequest.plannedHours}h
+                            </span>
+                          </div>
+                        ) : task ? (
                           <div className="pl-4">
                             <span className="text-sm text-navy-900">
                               {task.code && (
@@ -720,12 +769,12 @@ export function MyTimesheetClient() {
                       </td>
 
                       {days.map((day, i) => {
-                        const entry = find(project.id, task?.id ?? null, day);
+                        const entry = find(project.id, task?.id ?? null, day, crId);
                         const locked = entry?.status === "approved";
                         const isFuture = day > today;
                         const isToday = day === today;
                         const isWeekend = i >= 5;
-                        const cellKey = `${project.id}:${task?.id ?? "none"}:${day}`;
+                        const cellKey = `${project.id}:${crId ? `cr:${crId}` : task?.id ?? "none"}:${day}`;
                         const isEffectiveDate = day >= EXTRA_HOURS_START_DATE;
                         const isDailyExtra = isEffectiveDate && (entry?.hours ?? 0) > dailyAlloc;
                         return (
@@ -757,7 +806,7 @@ export function MyTimesheetClient() {
                                           : `Allocated: ${dailyAlloc}h/day`
                                   }
                                   onBlur={(e) => {
-                                    handleCellBlur(project, task, day, e.target.value);
+                                    handleCellBlur(project, task, day, e.target.value, changeRequest);
                                   }}
                                   className={cn(
                                     "w-12 rounded border px-1 py-1.5 text-center text-sm font-medium",
@@ -958,7 +1007,8 @@ export function MyTimesheetClient() {
                     extraPrompt.day,
                     String(extraPrompt.hours),
                     extraPrompt.activityType,
-                    promptReason.trim()
+                    promptReason.trim(),
+                    extraPrompt.changeRequest
                   );
                   setExtraPrompt(null);
                 }}

@@ -14,6 +14,7 @@ import { toISODate, toDateInput, parseISODate } from "@/lib/dates";
 import { tasksForUser } from "@/lib/assignments";
 import { notify } from "@/lib/notifications";
 import { projectManagersByProject, reportingManagerUserIdFor } from "@/lib/reportees";
+import { ensureChangeRequestSchema } from "@/lib/change-request-service";
 
 export const runtime = "nodejs";
 
@@ -86,19 +87,66 @@ export async function GET(req: Request) {
       .orderBy("p.code")
       .catch(() => [])) as Record<string, unknown>[];
 
-    const [entries, tasks] = await Promise.all([
+    await ensureChangeRequestSchema();
+
+    const memberProjectIds = [...new Set(memberships.map((m) => String(m.id)))];
+
+    const [entries, tasks, assignedCrRows] = await Promise.all([
       projectDb("project_timesheets")
         .where("user_id", userId)
         .whereBetween("log_date", [days[0], days[6]])
         .select("*")
         .catch(() => []),
       tasksForUser(userId).catch(() => []),
+      memberProjectIds.length > 0
+        ? (projectDb("project_change_request_assignees as a")
+            .join("project_change_requests as cr", "cr.id", "a.change_request_id")
+            .whereIn("cr.project_id", memberProjectIds)
+            .whereNotIn("cr.status", ["rejected", "draft"])
+            .andWhere(function () {
+              this.whereIn("a.user_id", userKeys);
+              this.orWhereIn("a.employee_id", userKeys);
+              if (fullName) {
+                this.orWhereRaw("lower(trim(a.user_name)) = ?", [fullName]);
+              }
+            })
+            .select(
+              "cr.id",
+              "cr.project_id",
+              "cr.cr_number",
+              "cr.title",
+              "cr.planned_hours"
+            )
+            .orderBy("cr.cr_number", "asc")
+            .catch(() => []))
+        : Promise.resolve([]),
     ]);
+
+    const crByProject = new Map<
+      string,
+      Array<{ id: string; crNumber: string; title: string; plannedHours: number }>
+    >();
+    const seenCr = new Set<string>();
+    for (const c of assignedCrRows as any[]) {
+      const cid = String(c.id);
+      if (seenCr.has(cid)) continue;
+      seenCr.add(cid);
+      const pid = String(c.project_id);
+      const list = crByProject.get(pid) ?? [];
+      list.push({
+        id: cid,
+        crNumber: String(c.cr_number || ""),
+        title: String(c.title || ""),
+        plannedHours: Number(c.planned_hours ?? 0),
+      });
+      crByProject.set(pid, list);
+    }
 
     const rows = (entries as Record<string, unknown>[]).map((e) => ({
       id: String(e.id),
       projectId: String(e.project_id),
       wbsItemId: e.wbs_item_id ? String(e.wbs_item_id) : null,
+      changeRequestId: e.change_request_id ? String(e.change_request_id) : null,
       logDate: toDateInput(e.log_date as string),
       hours: Number(e.hours_logged ?? 0),
       activityType: e.activity_type ? String(e.activity_type) : "development",
@@ -139,6 +187,7 @@ export async function GET(req: Request) {
               plannedHours: t.plannedHours != null ? Number(t.plannedHours) : null,
               loggedHours: t.loggedHours != null ? Number(t.loggedHours) : 0,
             })),
+          changeRequests: crByProject.get(String(m.id)) ?? [],
         };
       }),
       entries: rows,
@@ -209,7 +258,10 @@ export async function POST(req: Request) {
       );
     }
 
+    await ensureChangeRequestSchema();
+
     const wbsItemId = String(body.wbsItemId ?? "").trim() || null;
+    const changeRequestId = String(body.changeRequestId ?? "").trim() || null;
     const projectRow = await projectDb("projects")
       .where("id", projectId)
       .select("status")
@@ -234,12 +286,40 @@ export async function POST(req: Request) {
         return validationError(["That work package is not on that project."]);
       }
     }
+    if (changeRequestId) {
+      const cr = await projectDb("project_change_requests")
+        .where({ id: changeRequestId, project_id: projectId })
+        .first();
+      if (!cr) {
+        return validationError(["That change request is not on that project."]);
+      }
+      const crAssigned = await projectDb("project_change_request_assignees")
+        .where("change_request_id", changeRequestId)
+        .andWhere(function () {
+          this.whereIn("user_id", userKeys);
+          this.orWhereIn("employee_id", userKeys);
+          if (fullName) {
+            this.orWhereRaw("lower(trim(user_name)) = ?", [fullName]);
+          }
+        })
+        .first();
+      if (!crAssigned) {
+        return NextResponse.json(
+          { success: false, error: "You are not assigned to that change request." },
+          { status: 403 }
+        );
+      }
+    }
 
     const existing = await projectDb("project_timesheets")
       .where({ user_id: userId, project_id: projectId, log_date: logDate })
       .andWhere((qb) => {
         if (wbsItemId) qb.where("wbs_item_id", wbsItemId);
         else qb.whereNull("wbs_item_id");
+      })
+      .andWhere((qb) => {
+        if (changeRequestId) qb.where("change_request_id", changeRequestId);
+        else qb.whereNull("change_request_id");
       })
       .first<Record<string, unknown> | undefined>();
 
@@ -293,6 +373,7 @@ export async function POST(req: Request) {
       user_id: userId,
       user_name: auth.session.fullName ?? null,
       wbs_item_id: wbsItemId,
+      change_request_id: changeRequestId,
       log_date: logDate,
       hours_logged: hours,
       activity_type: String(body.activityType ?? "development"),

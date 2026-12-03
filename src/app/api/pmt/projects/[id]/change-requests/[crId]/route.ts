@@ -33,6 +33,7 @@ export async function PATCH(
       actualHours: body.actualHours ?? body.actual_hours,
       poNumber: body.poNumber ?? body.po_number,
       approvedByUserId: guard.session.userId,
+      assignees: Array.isArray(body.assignees) ? body.assignees : undefined,
     });
 
     return NextResponse.json(

@@ -2,6 +2,13 @@ import { projectDb, itsmDb } from "./db.ts";
 import { saveDocument } from "./document-storage.ts";
 import { round2 } from "./costing.ts";
 
+export interface ChangeRequestAssignee {
+  id?: string;
+  userId: string | null;
+  employeeId: string | null;
+  userName: string;
+}
+
 export interface ProjectChangeRequestItem {
   id: string;
   projectId: string;
@@ -26,6 +33,7 @@ export interface ProjectChangeRequestItem {
   approvedAt: string | null;
   createdAt: string;
   updatedAt: string;
+  assignees?: ChangeRequestAssignee[];
 }
 
 export interface ProjectChangeRequestsSummary {
@@ -100,6 +108,30 @@ export async function ensureChangeRequestSchema(): Promise<void> {
         t.decimal("cr_value_inr", 15, 2).defaultTo(0);
       });
       console.log("  [change-request-service] Added column: projects.cr_value_inr");
+    }
+
+    // 4. Create project_change_request_assignees table if missing
+    const hasAssignees = await projectDb.schema.hasTable("project_change_request_assignees");
+    if (!hasAssignees) {
+      await projectDb.schema.createTable("project_change_request_assignees", (t) => {
+        t.uuid("id").primary().defaultTo(projectDb.raw("gen_random_uuid()"));
+        t.uuid("change_request_id").notNullable().index();
+        t.uuid("project_id").notNullable().index();
+        t.string("user_id", 255).index();
+        t.string("employee_id", 255);
+        t.string("user_name", 255).notNullable();
+        t.timestamp("created_at").defaultTo(projectDb.fn.now());
+      });
+      console.log("  [change-request-service] Created table: project_change_request_assignees");
+    }
+
+    // 5. Add change_request_id to project_timesheets if missing
+    const hasTsCr = await projectDb.schema.hasColumn("project_timesheets", "change_request_id");
+    if (!hasTsCr) {
+      await projectDb.schema.alterTable("project_timesheets", (t) => {
+        t.uuid("change_request_id").index();
+      });
+      console.log("  [change-request-service] Added column: project_timesheets.change_request_id");
     }
 
     schemaEnsured = true;
@@ -210,8 +242,26 @@ export async function getProjectChangeRequests(projectId: string): Promise<{
 
   if (!project) throw new Error("Project not found");
 
-  // Query actual hours logged against CRs in ITSM time_logs (if available)
-  let actualHoursMap: Record<string, number> = {};
+  // Query actual hours logged against CRs in both project_timesheets and ITSM time_logs
+  const actualHoursMap: Record<string, number> = {};
+  try {
+    const tsLogs = await projectDb("project_timesheets")
+      .where("project_id", projectId)
+      .whereNotNull("change_request_id")
+      .whereNot("status", "rejected")
+      .select("change_request_id", projectDb.raw("SUM(hours_logged) as total_hours"))
+      .groupBy("change_request_id");
+
+    for (const log of tsLogs as any[]) {
+      if (log.change_request_id) {
+        actualHoursMap[String(log.change_request_id)] =
+          (actualHoursMap[String(log.change_request_id)] || 0) + (parseFloat(log.total_hours) || 0);
+      }
+    }
+  } catch {
+    // Graceful fallback
+  }
+
   try {
     const timeLogs = await itsmDb("time_logs")
       .where("project_id", projectId)
@@ -221,18 +271,38 @@ export async function getProjectChangeRequests(projectId: string): Promise<{
 
     for (const log of timeLogs) {
       if (log.change_request_id) {
-        actualHoursMap[log.change_request_id] = parseFloat(log.total_hours) || 0;
+        actualHoursMap[log.change_request_id] =
+          (actualHoursMap[log.change_request_id] || 0) + (parseFloat(log.total_hours) || 0);
       }
     }
   } catch {
     // Graceful fallback if itsm time_logs is empty or unlinked
   }
 
+  // Fetch CR assignees
+  const assigneeRows = (await projectDb("project_change_request_assignees")
+    .where("project_id", projectId)
+    .select("id", "change_request_id", "user_id", "employee_id", "user_name")
+    .catch(() => [])) as any[];
+  const assigneesByCr = new Map<string, ChangeRequestAssignee[]>();
+  for (const a of assigneeRows) {
+    const crId = String(a.change_request_id);
+    const list = assigneesByCr.get(crId) ?? [];
+    list.push({
+      id: String(a.id),
+      userId: a.user_id ? String(a.user_id) : null,
+      employeeId: a.employee_id ? String(a.employee_id) : null,
+      userName: String(a.user_name || "Unknown"),
+    });
+    assigneesByCr.set(crId, list);
+  }
+
   const changeRequests = rows.map((r: any) => {
     const item = mapRow(r);
     if (actualHoursMap[item.id] !== undefined) {
-      item.actualHours = actualHoursMap[item.id];
+      item.actualHours = round2(actualHoursMap[item.id]);
     }
+    item.assignees = assigneesByCr.get(item.id) ?? [];
     return item;
   });
 
@@ -286,6 +356,7 @@ export async function createProjectChangeRequest(input: {
   crNumber?: string | null;
   createdByUserId?: string | null;
   createdByName?: string | null;
+  assignees?: ChangeRequestAssignee[];
   file?: {
     originalName: string;
     mimeType: string;
@@ -428,11 +499,40 @@ export async function createProjectChangeRequest(input: {
     // Non-fatal if itsmDb table doesn't allow cross-insert
   }
 
+  // Save assignees if provided
+  const savedAssignees: ChangeRequestAssignee[] = [];
+  if (Array.isArray(input.assignees) && input.assignees.length > 0) {
+    for (const a of input.assignees) {
+      if (!a.userName) continue;
+      const [ins] = await projectDb("project_change_request_assignees")
+        .insert({
+          change_request_id: row.id,
+          project_id: input.projectId,
+          user_id: a.userId || null,
+          employee_id: a.employeeId || null,
+          user_name: a.userName,
+        })
+        .returning("*")
+        .catch(() => []);
+      if (ins) {
+        savedAssignees.push({
+          id: String(ins.id),
+          userId: ins.user_id ? String(ins.user_id) : null,
+          employeeId: ins.employee_id ? String(ins.employee_id) : null,
+          userName: String(ins.user_name),
+        });
+      }
+    }
+  }
+
   // Reconcile and update the project's total order value
   const orderValue = await reconcileProjectOrderValue(input.projectId);
 
+  const mapped = mapRow(row);
+  mapped.assignees = savedAssignees;
+
   return {
-    changeRequest: mapRow(row),
+    changeRequest: mapped,
     orderValue,
   };
 }
@@ -451,6 +551,7 @@ export async function updateProjectChangeRequest(
     actualHours?: number | string | null;
     poNumber?: string | null;
     approvedByUserId?: string | null;
+    assignees?: ChangeRequestAssignee[];
   }
 ): Promise<{
   changeRequest: ProjectChangeRequestItem;
@@ -494,10 +595,36 @@ export async function updateProjectChangeRequest(
     .update(updatePayload)
     .returning("*");
 
+  if (Array.isArray(updates.assignees)) {
+    await projectDb("project_change_request_assignees").where("change_request_id", crId).del();
+    for (const a of updates.assignees) {
+      if (!a.userName) continue;
+      await projectDb("project_change_request_assignees").insert({
+        change_request_id: crId,
+        project_id: existing.project_id,
+        user_id: a.userId || null,
+        employee_id: a.employeeId || null,
+        user_name: a.userName,
+      });
+    }
+  }
+
   const orderValue = await reconcileProjectOrderValue(existing.project_id);
 
+  const assigneeRows = (await projectDb("project_change_request_assignees")
+    .where("change_request_id", crId)
+    .select("id", "user_id", "employee_id", "user_name")
+    .catch(() => [])) as any[];
+  const mapped = mapRow(updated);
+  mapped.assignees = assigneeRows.map((a) => ({
+    id: String(a.id),
+    userId: a.user_id ? String(a.user_id) : null,
+    employeeId: a.employee_id ? String(a.employee_id) : null,
+    userName: String(a.user_name || "Unknown"),
+  }));
+
   return {
-    changeRequest: mapRow(updated),
+    changeRequest: mapped,
     orderValue,
   };
 }

@@ -1,9 +1,17 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { Button } from "@/components/ui/Button";
+
+interface TeamMemberOption {
+  id: string;
+  userId: string | null;
+  employeeId: string | null;
+  userName: string;
+  roleInProject?: string;
+}
 
 export default function NewChangeRequestPage() {
   const { id: projectId } = useParams<{ id: string }>();
@@ -18,9 +26,56 @@ export default function NewChangeRequestPage() {
     poNumber: "",
     status: "requested",
   });
+  const [teamMembers, setTeamMembers] = useState<TeamMemberOption[]>([]);
+  const [selectedAssignees, setSelectedAssignees] = useState<TeamMemberOption[]>([]);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetch(`/api/pmt/projects/${projectId}/team`, { cache: "no-store" })
+      .then((res) => res.json())
+      .then((data) => {
+        if (active && data.success && Array.isArray(data.team)) {
+          setTeamMembers(data.team);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [projectId]);
+
+  const isSelected = (member: TeamMemberOption) =>
+    selectedAssignees.some(
+      (a) =>
+        (member.userId && a.userId === member.userId) ||
+        (member.employeeId && a.employeeId === member.employeeId) ||
+        a.userName === member.userName
+    );
+
+  const toggleAssignee = (member: TeamMemberOption) => {
+    setSelectedAssignees((prev) => {
+      const exists = prev.some(
+        (a) =>
+          (member.userId && a.userId === member.userId) ||
+          (member.employeeId && a.employeeId === member.employeeId) ||
+          a.userName === member.userName
+      );
+      if (exists) {
+        return prev.filter(
+          (a) =>
+            !(
+              (member.userId && a.userId === member.userId) ||
+              (member.employeeId && a.employeeId === member.employeeId) ||
+              a.userName === member.userName
+            )
+        );
+      }
+      return [...prev, member];
+    });
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -41,6 +96,18 @@ export default function NewChangeRequestPage() {
       fd.append("plannedHours", form.plannedHours || "0");
       if (form.poNumber.trim()) fd.append("poNumber", form.poNumber.trim());
       fd.append("status", form.status);
+      if (selectedAssignees.length > 0) {
+        fd.append(
+          "assignees",
+          JSON.stringify(
+            selectedAssignees.map((a) => ({
+              userId: a.userId,
+              employeeId: a.employeeId,
+              userName: a.userName,
+            }))
+          )
+        );
+      }
       if (selectedFile) fd.append("file", selectedFile);
 
       const res = await fetch(`/api/pmt/projects/${projectId}/change-requests`, {
@@ -199,6 +266,46 @@ export default function NewChangeRequestPage() {
               placeholder="Describe the change request scope and deliverables..."
               className="w-full rounded-lg border border-navy-900/15 px-3 py-2 text-sm text-navy-900 focus:border-navy-700 focus:outline-none"
             />
+          </div>
+
+          <div className="sm:col-span-2">
+            <label className="block text-xs font-semibold text-navy-700 mb-1.5">
+              Assign Employees (Optional — for timesheet logging)
+            </label>
+            {teamMembers.length === 0 ? (
+              <p className="text-xs text-navy-500">
+                No project team members found. You can also assign employees after creating the CR.
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-48 overflow-y-auto rounded-lg border border-navy-900/15 p-3 bg-neutral-50/50">
+                {teamMembers.map((member) => {
+                  const checked = isSelected(member);
+                  return (
+                    <label
+                      key={member.id}
+                      className={`flex items-center gap-2 rounded-md border px-2.5 py-2 text-xs cursor-pointer transition-colors ${
+                        checked
+                          ? "border-navy-700 bg-navy-50 text-navy-900 font-medium"
+                          : "border-navy-900/10 bg-white text-navy-700 hover:bg-neutral-50"
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleAssignee(member)}
+                        className="rounded border-navy-300 text-navy-900 focus:ring-navy-700"
+                      />
+                      <span className="truncate">{member.userName}</span>
+                      {member.roleInProject && (
+                        <span className="ml-auto text-[10px] text-navy-500 shrink-0">
+                          {member.roleInProject}
+                        </span>
+                      )}
+                    </label>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
 

@@ -55,6 +55,7 @@ export async function POST(
     let poNumber = "";
     let status: any = "approved";
     let crNumber = "";
+    let assignees: any[] = [];
     let fileObj: { originalName: string; mimeType: string; buffer: Buffer } | null = null;
 
     if (contentType.includes("multipart/form-data")) {
@@ -66,6 +67,13 @@ export async function POST(
       poNumber = (formData.get("poNumber") as string) || "";
       status = (formData.get("status") as any) || "approved";
       crNumber = (formData.get("crNumber") as string) || "";
+      const rawAssignees = formData.get("assignees") as string | null;
+      if (rawAssignees) {
+        try {
+          const parsed = JSON.parse(rawAssignees);
+          if (Array.isArray(parsed)) assignees = parsed;
+        } catch {}
+      }
 
       const file = formData.get("file") as File | null;
       if (file && typeof file !== "string" && file.size > 0) {
@@ -85,6 +93,7 @@ export async function POST(
       poNumber = body.poNumber || body.po_number || "";
       status = body.status || "approved";
       crNumber = body.crNumber || body.cr_number || "";
+      if (Array.isArray(body.assignees)) assignees = body.assignees;
 
       if (body.file && body.file.data) {
         const base64Data = body.file.data.includes(",")
@@ -116,6 +125,7 @@ export async function POST(
       crNumber,
       createdByUserId: guard.session.userId,
       createdByName: guard.session.fullName,
+      assignees,
       file: fileObj,
     });
 
