@@ -178,7 +178,7 @@ export function GanttEditor({
   onItemsChange,
 }: GanttEditorProps) {
   const [items, setItems] = useState<WBSItem[]>(wbsItems);
-  const [zoom, setZoom] = useState<Zoom>("week");
+  const [zoom, setZoom] = useState<Zoom>("day");
   const [colourBy, setColourBy] = useState<ColourBy>("status");
   const [drag, setDrag] = useState<DragState | null>(null);
   const [saving, setSaving] = useState<string | null>(null);
@@ -306,26 +306,6 @@ export function GanttEditor({
     // A little lead-in so the first bar is not flush against the edge.
     el.scrollLeft = Math.max(0, focusX - Math.min(120, el.clientWidth * 0.15));
   }, [zoom, items.length, focusX]);
-
-  // Pick a zoom that shows the whole plan, once, on first load. A
-  // two-year programme at week zoom is four screens wide, and the part
-  // you land on tells you nothing about the shape of it.
-  const autoZoomed = useRef(false);
-  useEffect(() => {
-    const el = chartRef.current;
-    if (autoZoomed.current || !el || el.clientWidth === 0 || totalDays <= 0) return;
-    autoZoomed.current = true;
-
-    const fits = (["day", "week", "month"] as Zoom[]).find(
-      (level) => totalDays * PX_PER_DAY[level] <= el.clientWidth
-    );
-    // Nothing fits at month zoom either: stay there, it is the closest.
-    const next = fits ?? "month";
-    if (next !== zoom) {
-      setZoom(next);
-      scrolledFor.current = "";
-    }
-  }, [totalDays, zoom]);
 
   const jumpToToday = useCallback(() => {
     const el = chartRef.current;
@@ -558,10 +538,44 @@ export function GanttEditor({
     }
   };
 
-  const ordered = useMemo(
-    () => [...items].sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0)),
-    [items]
-  );
+  const { ordered, depthOf } = useMemo(() => {
+    const bySeq = [...items].sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0));
+    const byId = new Set(bySeq.map((i) => i.id));
+    const childrenMap = new Map<string, WBSItem[]>();
+    const roots: WBSItem[] = [];
+
+    for (const item of bySeq) {
+      if (item.parentWbsId && byId.has(item.parentWbsId) && item.parentWbsId !== item.id) {
+        const list = childrenMap.get(item.parentWbsId) ?? [];
+        list.push(item);
+        childrenMap.set(item.parentWbsId, list);
+      } else {
+        roots.push(item);
+      }
+    }
+
+    const result: WBSItem[] = [];
+    const depths = new Map<string, number>();
+    const visited = new Set<string>();
+
+    const visit = (node: WBSItem, depth: number) => {
+      if (visited.has(node.id)) return;
+      visited.add(node.id);
+      result.push(node);
+      depths.set(node.id, depth);
+      const kids = childrenMap.get(node.id);
+      if (kids) {
+        for (const kid of kids) visit(kid, depth + 1);
+      }
+    };
+
+    for (const root of roots) visit(root, 0);
+    for (const item of bySeq) {
+      if (!visited.has(item.id)) visit(item, 0);
+    }
+
+    return { ordered: result, depthOf: depths };
+  }, [items]);
 
   // Each top-level branch of the tree is a phase; a child takes its
   // root's colour so the family is obvious at a glance.
@@ -771,11 +785,13 @@ export function GanttEditor({
                 Work package
               </span>
             </div>
-            {ordered.map((item) => (
+            {ordered.map((item) => {
+              const depth = depthOf.get(item.id) ?? 0;
+              return (
               <div
                 key={item.id}
-                className="px-4 flex flex-col justify-center border-b border-neutral-50"
-                style={{ height: ROW_H }}
+                className="pr-4 flex flex-col justify-center border-b border-neutral-50"
+                style={{ height: ROW_H, paddingLeft: `${16 + depth * 14}px` }}
               >
                 <p className="text-sm text-navy-900 truncate leading-tight flex items-center gap-1.5">
                   <span
@@ -792,7 +808,8 @@ export function GanttEditor({
                   {saving === item.id && " · saving…"}
                 </p>
               </div>
-            ))}
+              );
+            })}
             {ordered.length === 0 && (
               <div className="px-4 py-8 text-center text-xs text-navy-500">No work packages</div>
             )}

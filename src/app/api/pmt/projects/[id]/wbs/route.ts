@@ -60,13 +60,48 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
       return validationError(["The end date cannot fall before the start date."]);
     }
 
-    // Default the sequence to the end of the list.
+    // Default sequence: place sub-parts immediately after their parent's
+    // existing subtree (shifting subsequent items down by 1); top-level
+    // items append to the end.
     if (values.sequence === undefined) {
-      const last = await projectDb("wbs_items")
-        .where("project_id", project.id)
-        .max("sequence as max")
-        .first<{ max: number | null }>();
-      values.sequence = (last?.max ?? 0) + 1;
+      if (values.parent_wbs_id) {
+        const allItems = await projectDb("wbs_items")
+          .where("project_id", project.id)
+          .select("id", "parent_wbs_id", "sequence")
+          .orderBy("sequence", "asc");
+
+        const subtreeIds = new Set<string>([values.parent_wbs_id as string]);
+        let added = true;
+        while (added) {
+          added = false;
+          for (const row of allItems) {
+            if (row.parent_wbs_id && subtreeIds.has(row.parent_wbs_id) && !subtreeIds.has(row.id)) {
+              subtreeIds.add(row.id);
+              added = true;
+            }
+          }
+        }
+
+        let maxSubtreeSeq = 0;
+        for (const row of allItems) {
+          if (subtreeIds.has(row.id) && Number(row.sequence ?? 0) > maxSubtreeSeq) {
+            maxSubtreeSeq = Number(row.sequence ?? 0);
+          }
+        }
+
+        const insertSeq = maxSubtreeSeq + 1;
+        values.sequence = insertSeq;
+        await projectDb("wbs_items")
+          .where("project_id", project.id)
+          .andWhere("sequence", ">=", insertSeq)
+          .increment("sequence", 1);
+      } else {
+        const last = await projectDb("wbs_items")
+          .where("project_id", project.id)
+          .max("sequence as max")
+          .first<{ max: number | null }>();
+        values.sequence = (last?.max ?? 0) + 1;
+      }
     }
 
     if (values.progress_percent !== undefined) {
