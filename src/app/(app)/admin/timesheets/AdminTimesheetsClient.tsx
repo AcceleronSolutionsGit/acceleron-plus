@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
-import { cn } from "@/lib/utils";
+import { cn, formatHoursMinutes } from "@/lib/utils";
 
 // ═══════════════════════════════════════════════════════════════
 // Timesheet Approvals — One-Liner per Individual + Expand to
@@ -197,8 +197,7 @@ function fmtFullDate(iso: string | null): string {
 }
 
 function fmtHours(h: number): string {
-  const rounded = Math.round((h + Number.EPSILON) * 100) / 100;
-  return Number.isInteger(rounded) ? `${rounded}h` : `${rounded.toFixed(1)}h`;
+  return formatHoursMinutes(h);
 }
 
 function initials(name: string): string {

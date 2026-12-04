@@ -5,7 +5,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { todayISO, toISODate, parseISODate } from "@/lib/dates";
-import { cn } from "@/lib/utils";
+import { cn, formatHoursMinutes, formatHoursColon, parseHoursMinutesInput } from "@/lib/utils";
 
 // ═══════════════════════════════════════════════════════════════
 // A week of time, across every project somebody is allocated to.
@@ -269,13 +269,13 @@ export function MyTimesheetClient() {
     const crId = changeRequest?.id ?? null;
     const currentEntry = find(project.id, task?.id ?? null, day, crId);
     const currentHours = currentEntry?.hours ?? 0;
-    const nextHours = nextVal === "" ? 0 : Number(nextVal);
-    if (String(nextHours) === String(currentHours)) return;
-
-    if (!Number.isFinite(nextHours) || nextHours < 0 || nextHours > 24) {
-      setError("Hours must be between 0 and 24.");
+    const nextHours = parseHoursMinutesInput(nextVal);
+    if (nextHours === null) {
+      setError("Enter time as H:MM (e.g. 1:30), Xh YYm, or hours between 0 and 24.");
+      setInputResetKey((k) => k + 1);
       return;
     }
+    if (Math.round(nextHours * 60) === Math.round(currentHours * 60)) return;
 
     if (nextHours === 0) {
       void log(project, task, day, "0", undefined, null, changeRequest);
@@ -302,7 +302,7 @@ export function MyTimesheetClient() {
       }
     }
 
-    void log(project, task, day, nextVal, undefined, currentEntry?.extraHoursReason ?? null, changeRequest);
+    void log(project, task, day, String(nextHours), undefined, currentEntry?.extraHoursReason ?? null, changeRequest);
   };
 
   const submitWeek = async () => {
@@ -468,7 +468,7 @@ export function MyTimesheetClient() {
                 totals.week > 45 ? "text-amber-700" : "text-navy-900"
               }`}
             >
-              {totals.week}h
+              {formatHoursMinutes(totals.week)}
             </p>
           </div>
           <div>
@@ -543,14 +543,14 @@ export function MyTimesheetClient() {
                             {project.name}
                           </div>
                           <span className="inline-flex items-center text-[10px] font-semibold text-navy-600 bg-navy-100/80 px-1.5 py-0.5 rounded mt-0.5">
-                            {project.allocationPercent}% · {dailyAlloc}h/day
+                            {project.allocationPercent}% · {formatHoursMinutes(dailyAlloc)}/day
                           </span>
                         </>
                       )}
                     </div>
                     <div className="shrink-0 text-right">
                       <span className="text-[10px] uppercase tracking-wider text-navy-400 block">Total</span>
-                      <span className="text-sm font-bold text-navy-900">{rowTotal > 0 ? `${rowTotal}h` : "—"}</span>
+                      <span className="text-sm font-bold text-navy-900">{rowTotal > 0 ? formatHoursMinutes(rowTotal) : "—"}</span>
                     </div>
                   </div>
 
@@ -631,12 +631,11 @@ export function MyTimesheetClient() {
 
                             <div className="flex items-center gap-1">
                               <input
-                                type="number"
-                                min={0}
-                                max={24}
-                                step={0.5}
+                                type="text"
+                                inputMode="decimal"
+                                placeholder="0:00"
                                 key={`mob-${cellKey}:${entry?.hours ?? ""}:${inputResetKey}`}
-                                defaultValue={entry?.hours ?? ""}
+                                defaultValue={formatHoursColon(entry?.hours)}
                                 disabled={locked || isFuture || saving === cellKey}
                                 onBlur={(e) => handleCellBlur(project, task, day, e.target.value, changeRequest)}
                                 className={cn(
@@ -651,7 +650,7 @@ export function MyTimesheetClient() {
                                 )}
                               />
                               <span className={cn("text-xs font-semibold whitespace-nowrap", isDailyExtra ? "text-amber-700" : "text-navy-400")}>
-                                / {dailyAlloc}h
+                                / {formatHoursMinutes(dailyAlloc)}
                               </span>
                             </div>
                           </div>
@@ -728,7 +727,7 @@ export function MyTimesheetClient() {
                               <span>{changeRequest.title}</span>
                             </span>
                             <span className="block text-[10px] text-navy-400 mt-0.5">
-                              Change Request · Planned: {changeRequest.plannedHours}h
+                              Change Request · Planned: {formatHoursMinutes(changeRequest.plannedHours)}
                             </span>
                           </div>
                         ) : task ? (
@@ -743,8 +742,8 @@ export function MyTimesheetClient() {
                             </span>
                             {task.plannedHours != null && (
                               <span className="block text-[10px] text-navy-400 mt-0.5">
-                                Planned: {task.plannedHours}h
-                                {task.loggedHours != null ? ` · Logged: ${task.loggedHours}h` : ""}
+                                Planned: {formatHoursMinutes(task.plannedHours)}
+                                {task.loggedHours != null ? ` · Logged: ${formatHoursMinutes(task.loggedHours)}` : ""}
                               </span>
                             )}
                           </div>
@@ -761,7 +760,7 @@ export function MyTimesheetClient() {
                             </span>
                             <div className="flex items-center gap-1.5 mt-0.5">
                               <span className="inline-flex items-center text-[10px] font-semibold text-navy-600 bg-navy-100/80 px-1.5 py-0.5 rounded">
-                                {project.allocationPercent}% · {dailyAlloc}h/day
+                                {project.allocationPercent}% · {formatHoursMinutes(dailyAlloc)}/day
                               </span>
                             </div>
                           </div>
@@ -789,12 +788,11 @@ export function MyTimesheetClient() {
                             <div className="flex flex-col items-center justify-center">
                               <div className="flex items-center justify-center gap-1.5">
                                 <input
-                                  type="number"
-                                  min={0}
-                                  max={24}
-                                  step={0.5}
+                                  type="text"
+                                  inputMode="decimal"
+                                  placeholder="0:00"
                                   key={`${cellKey}:${entry?.hours ?? ""}:${inputResetKey}`}
-                                  defaultValue={entry?.hours ?? ""}
+                                  defaultValue={formatHoursColon(entry?.hours)}
                                   disabled={locked || isFuture || saving === cellKey}
                                   title={
                                     isFuture
@@ -803,13 +801,13 @@ export function MyTimesheetClient() {
                                         ? "Approved — ask your PM to reopen it"
                                         : entry?.status === "submitted"
                                           ? "Submitted for approval"
-                                          : `Allocated: ${dailyAlloc}h/day`
+                                          : `Allocated: ${formatHoursMinutes(dailyAlloc)}/day (enter H:MM like 1:30)`
                                   }
                                   onBlur={(e) => {
                                     handleCellBlur(project, task, day, e.target.value, changeRequest);
                                   }}
                                   className={cn(
-                                    "w-12 rounded border px-1 py-1.5 text-center text-sm font-medium",
+                                    "w-14 rounded border px-1 py-1.5 text-center text-sm font-medium",
                                     "transition-[border-color,box-shadow,background] duration-150",
                                     isFuture
                                       ? "cursor-not-allowed border-transparent bg-transparent text-navy-200"
@@ -824,12 +822,12 @@ export function MyTimesheetClient() {
                                 />
                                 <span
                                   className={cn(
-                                    "text-xs font-semibold select-none whitespace-nowrap",
+                                    "text-[11px] font-semibold select-none whitespace-nowrap",
                                     isDailyExtra ? "text-amber-700 font-bold" : "text-navy-400"
                                   )}
-                                  title={`Daily allocated: ${dailyAlloc}h`}
+                                  title={`Daily allocated: ${formatHoursMinutes(dailyAlloc)}`}
                                 >
-                                  / {dailyAlloc}h
+                                  / {formatHoursMinutes(dailyAlloc)}
                                 </span>
                               </div>
 
@@ -879,8 +877,8 @@ export function MyTimesheetClient() {
                         );
                       })}
 
-                      <td className="px-3 py-2 text-center align-middle font-medium text-navy-900">
-                        {rowTotal > 0 ? `${rowTotal}h` : "—"}
+                      <td className="px-3 py-2 text-center align-middle font-medium text-navy-900 whitespace-nowrap">
+                        {rowTotal > 0 ? formatHoursMinutes(rowTotal) : "—"}
                       </td>
                     </tr>
                   );
@@ -896,7 +894,7 @@ export function MyTimesheetClient() {
                     return (
                       <td
                         key={day}
-                        className={`px-2 py-2.5 text-center text-sm font-bold ${
+                        className={`px-2 py-2.5 text-center text-xs sm:text-sm font-bold whitespace-nowrap ${
                           dayTotal > 12
                             ? "text-amber-700"
                             : dayTotal > 0
@@ -904,12 +902,12 @@ export function MyTimesheetClient() {
                               : "text-navy-500/50"
                         }`}
                       >
-                        {dayTotal > 0 ? dayTotal : "—"}
+                        {dayTotal > 0 ? formatHoursMinutes(dayTotal) : "—"}
                       </td>
                     );
                   })}
-                  <td className="px-3 py-2.5 text-center text-sm font-bold text-navy-900">
-                    {totals?.week ?? 0}
+                  <td className="px-3 py-2.5 text-center text-sm font-bold text-navy-900 whitespace-nowrap">
+                    {formatHoursMinutes(totals?.week ?? 0)}
                   </td>
                 </tr>
               </tfoot>
@@ -918,7 +916,7 @@ export function MyTimesheetClient() {
 
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-neutral-100 px-4 py-3 text-[11px] text-navy-500">
             <span>
-              Type hours and click away to save. From today onwards, daily hours exceeding allocation require a one-liner justification.
+              Enter time as <code className="font-mono">H:MM</code> (e.g. <code className="font-mono">1:30</code>), <code className="font-mono">1h 30m</code>, or decimal hours and click away to save. Daily time exceeding allocation requires a one-liner justification.
             </span>
             {(draftCount > 0 || submittedCount > 0 || approvedCount > 0) && (
               <span className="flex items-center gap-3">
@@ -962,10 +960,10 @@ export function MyTimesheetClient() {
                 Define what was done in the extra hour(s)
               </h2>
               <p className="text-xs text-navy-500 mt-1">
-                You logged <strong className="text-navy-900">{extraPrompt.hours}h</strong> on{" "}
+                You logged <strong className="text-navy-900">{formatHoursMinutes(extraPrompt.hours)}</strong> on{" "}
                 <strong className="text-navy-900">{extraPrompt.day}</strong> for{" "}
                 <strong className="text-navy-900">{extraPrompt.project.name}</strong>. This exceeds your daily allocation of{" "}
-                <strong className="text-navy-900">{extraPrompt.allocatedDaily}h/day</strong>.
+                <strong className="text-navy-900">{formatHoursMinutes(extraPrompt.allocatedDaily)}/day</strong>.
               </p>
             </div>
 

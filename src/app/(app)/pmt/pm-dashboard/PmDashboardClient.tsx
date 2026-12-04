@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { PmtHeaderTabs } from "@/components/layout/PmtHeaderTabs";
 import { StatCard } from "@/components/ui/Card";
 import { HEALTH_META, type ProjectHealth } from "@/lib/project-health";
-import { cn, formatCurrency, cleanProjectName } from "@/lib/utils";
+import { cn, formatCurrency, cleanProjectName, formatHoursMinutes } from "@/lib/utils";
 import { formatISODate } from "@/lib/dates";
 
 interface PmOption {
@@ -247,7 +247,7 @@ export function PmDashboardClient({
               label="Pending Timesheets"
               value={kpis.pendingTsEntries}
               accentTop={kpis.pendingTsEntries > 0 ? "#f59e0b" : "#10b981"}
-              hint={`${kpis.pendingTsHours} hrs awaiting review →`}
+              hint={`${formatHoursMinutes(kpis.pendingTsHours)} awaiting review →`}
               tone={kpis.pendingTsEntries > 0 ? "warning" : "positive"}
               className="h-full hover:-translate-y-0.5 hover:shadow-md transition-all cursor-pointer"
             />
@@ -510,7 +510,7 @@ export function PmDashboardClient({
               <div>
                 <h3 className="text-sm font-bold text-navy-900">Timesheets to Approve</h3>
                 <p className="text-[11px] text-navy-400">
-                  {kpis.pendingTsEntries} pending entries ({kpis.pendingTsHours} hrs)
+                  {kpis.pendingTsEntries} pending entries ({formatHoursMinutes(kpis.pendingTsHours)})
                 </p>
               </div>
               <Link href="/admin/timesheets" className="text-xs font-semibold text-blue-700 hover:underline">
@@ -539,7 +539,7 @@ export function PmDashboardClient({
                     </div>
                     <div className="text-right shrink-0">
                       <span className="inline-block font-bold text-navy-900 tabular-nums">
-                        {item.hours.toFixed(1)}h
+                        {formatHoursMinutes(item.hours)}
                       </span>
                       <span className="block text-[10px] text-navy-400">
                         {item.entries} {item.entries === 1 ? "day" : "days"}

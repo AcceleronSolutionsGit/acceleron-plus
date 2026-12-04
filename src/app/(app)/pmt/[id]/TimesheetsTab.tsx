@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
-import { formatDate } from "@/lib/utils";
+import { formatDate, formatHoursMinutes } from "@/lib/utils";
 import type { AppRole } from "@/lib/types";
 
 interface MissingMember {
@@ -198,16 +198,16 @@ export function TimesheetsTab({ projectId, userRole }: { projectId: string; user
                   </td>
                   <td className="px-5 py-3">
                     <div className="flex items-baseline gap-1.5 flex-wrap">
-                      <span className="font-bold text-navy-900">{hoursVal}h</span>
+                      <span className="font-bold text-navy-900">{formatHoursMinutes(hoursVal)}</span>
                       {dailyAlloc != null && (
                         <span className="text-xs text-navy-400 font-normal">
-                          / {dailyAlloc}h alloc
+                          / {formatHoursMinutes(dailyAlloc)} alloc
                         </span>
                       )}
                     </div>
                     {isExtra && (
                       <span className="inline-block text-[10px] font-bold px-1.5 py-0.2 rounded-full bg-amber-100 text-amber-800 border border-amber-300 mt-0.5">
-                        +{Math.round(((hoursVal - (dailyAlloc ?? 8)) + Number.EPSILON) * 100) / 100}h extra
+                        +{formatHoursMinutes(Math.max(0, hoursVal - (dailyAlloc ?? 8)))} extra
                       </span>
                     )}
                   </td>

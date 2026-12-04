@@ -392,3 +392,63 @@ export function cleanProjectDesc(desc?: string | null, code?: string | null): st
   cleaned = cleaned.replace(/^\[?\s*ACC-\d+\s*\]?[\s-:]*/i, "").trim();
   return cleaned;
 }
+
+/** Format decimal hours as hours and minutes (e.g. 1.5 -> "1h 30m", 8 -> "8h 00m"). */
+export function formatHoursMinutes(hours: number | string | null | undefined): string {
+  if (hours === null || hours === undefined || hours === "") return "0h 00m";
+  const n = typeof hours === "string" ? parseFloat(hours) : hours;
+  if (!Number.isFinite(n)) return "0h 00m";
+  const sign = n < 0 ? "-" : "";
+  const totalMins = Math.round(Math.abs(n) * 60);
+  const h = Math.floor(totalMins / 60);
+  const m = totalMins % 60;
+  return `${sign}${h}h ${String(m).padStart(2, "0")}m`;
+}
+
+/** Format positive decimal hours as "H:MM" for input editing (e.g. 1.5 -> "1:30", 8 -> "8:00"). */
+export function formatHoursColon(hours: number | string | null | undefined): string {
+  if (hours === null || hours === undefined || hours === "") return "";
+  const n = typeof hours === "string" ? parseFloat(hours) : hours;
+  if (!Number.isFinite(n) || n <= 0) return "";
+  const totalMins = Math.round(n * 60);
+  const h = Math.floor(totalMins / 60);
+  const m = totalMins % 60;
+  return `${h}:${String(m).padStart(2, "0")}`;
+}
+
+/**
+ * Parse user-entered duration into decimal hours (0..24).
+ * Accepts "1:30", "1h 30m", "1h", "45m", "1.5", or "8". Returns null if invalid.
+ */
+export function parseHoursMinutesInput(raw: string | number | null | undefined): number | null {
+  if (raw === null || raw === undefined) return 0;
+  if (typeof raw === "number") return Number.isFinite(raw) ? raw : null;
+  const trimmed = raw.trim().toLowerCase();
+  if (trimmed === "") return 0;
+
+  // Format: HH:MM (e.g. "1:30", "8:00", ":45")
+  const colonMatch = /^(\d*):(\d{1,2})$/.exec(trimmed);
+  if (colonMatch) {
+    const h = colonMatch[1] ? Number(colonMatch[1]) : 0;
+    const m = Number(colonMatch[2]);
+    if (!Number.isFinite(h) || !Number.isFinite(m) || m < 0 || m >= 60) return null;
+    const total = Math.round((h + m / 60) * 10000) / 10000;
+    return total >= 0 && total <= 24 ? total : null;
+  }
+
+  // Format: "1h 30m", "1h30m", "2h", "45m"
+  if (/[hm]/.test(trimmed)) {
+    const hmMatch = /^(?:(\d+(?:\.\d+)?)\s*h(?:rs?|ours?)?)?\s*(?:(\d+)\s*m(?:ins?|inutes?)?)?$/.exec(trimmed);
+    if (!hmMatch || (!hmMatch[1] && !hmMatch[2])) return null;
+    const h = hmMatch[1] ? Number(hmMatch[1]) : 0;
+    const m = hmMatch[2] ? Number(hmMatch[2]) : 0;
+    if (!Number.isFinite(h) || !Number.isFinite(m) || m < 0 || m >= 60) return null;
+    const total = Math.round((h + m / 60) * 10000) / 10000;
+    return total >= 0 && total <= 24 ? total : null;
+  }
+
+  // Fallback decimal number (e.g. "1.5" or "8")
+  const dec = Number(trimmed);
+  if (!Number.isFinite(dec) || dec < 0 || dec > 24) return null;
+  return dec;
+}
