@@ -107,14 +107,34 @@ export function DashboardClient({
     incompleteCount: number;
     inactiveUsers: Array<{ id: string; fullName: string; email: string; lastLoginAt: string | null }>;
     utilAsOfDate?: string;
-    underUtilisedResources?: Array<{ employeeId: string; fullName: string; department: string | null; totalPercent: number }>;
-    fullyUtilisedResources?: Array<{ employeeId: string; fullName: string; department: string | null; totalPercent: number }>;
-    overUtilisedResources?: Array<{ employeeId: string; fullName: string; department: string | null; totalPercent: number }>;
+    underUtilisedResources?: Array<{
+      employeeId: string;
+      fullName: string;
+      department: string | null;
+      totalPercent: number;
+      projects?: Array<{ projectId: string; projectCode: string; projectName: string; allocationPercent: number; startDate: string | null; endDate: string | null }>;
+    }>;
+    fullyUtilisedResources?: Array<{
+      employeeId: string;
+      fullName: string;
+      department: string | null;
+      totalPercent: number;
+      projects?: Array<{ projectId: string; projectCode: string; projectName: string; allocationPercent: number; startDate: string | null; endDate: string | null }>;
+    }>;
+    overUtilisedResources?: Array<{
+      employeeId: string;
+      fullName: string;
+      department: string | null;
+      totalPercent: number;
+      projects?: Array<{ projectId: string; projectCode: string; projectName: string; allocationPercent: number; startDate: string | null; endDate: string | null }>;
+    }>;
   };
 }) {
   const [companyFilter, setCompanyFilter] = useState("");
   const [pmFilter, setPmFilter] = useState("");
   const [utilTab, setUtilTab] = useState<"all" | "over" | "full" | "under">("all");
+  const [utilSearch, setUtilSearch] = useState("");
+  const [expandedUtilIds, setExpandedUtilIds] = useState<Set<string>>(new Set());
 
   const scopeNote = financeScope === "all" ? "All active projects" : "Projects you manage";
   const activeCount = projects.filter((p) => p.status === "active").length;
@@ -845,6 +865,16 @@ export function DashboardClient({
                   ? underList
                   : allList;
 
+          const qUtil = utilSearch.trim().toLowerCase();
+          const filteredUtilList = qUtil
+            ? activeUtilList.filter(
+                (r) =>
+                  r.fullName.toLowerCase().includes(qUtil) ||
+                  r.employeeId.toLowerCase().includes(qUtil) ||
+                  (r.department || "").toLowerCase().includes(qUtil)
+              )
+            : activeUtilList;
+
           return (
           <section className="space-y-3">
             <SectionLabel>Resource &amp; Account Governance</SectionLabel>
@@ -872,92 +902,141 @@ export function DashboardClient({
                     </div>
                   </div>
 
-                  {/* Filter pills */}
-                  <div className="flex flex-wrap items-center gap-1.5 mb-3">
-                    <button
-                      type="button"
-                      onClick={() => setUtilTab("all")}
-                      className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition ${
-                        utilTab === "all"
-                          ? "bg-navy-900 text-white"
-                          : "bg-neutral-100 text-navy-600 hover:bg-neutral-200"
-                      }`}
-                    >
-                      All ({allList.length})
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setUtilTab("over")}
-                      className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition ${
-                        utilTab === "over"
-                          ? "bg-red-600 text-white"
-                          : "bg-red-50 text-red-700 hover:bg-red-100"
-                      }`}
-                    >
-                      Over (&gt;100%) · {overList.length}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setUtilTab("full")}
-                      className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition ${
-                        utilTab === "full"
-                          ? "bg-emerald-600 text-white"
-                          : "bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
-                      }`}
-                    >
-                      100% · {fullList.length}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setUtilTab("under")}
-                      className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition ${
-                        utilTab === "under"
-                          ? "bg-blue-600 text-white"
-                          : "bg-blue-50 text-blue-700 hover:bg-blue-100"
-                      }`}
-                    >
-                      Under (&lt;100%) · {underList.length}
-                    </button>
+                  {/* Filter pills + search */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setUtilTab("all")}
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition ${
+                          utilTab === "all"
+                            ? "bg-navy-900 text-white"
+                            : "bg-neutral-100 text-navy-600 hover:bg-neutral-200"
+                        }`}
+                      >
+                        All ({allList.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setUtilTab("over")}
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition ${
+                          utilTab === "over"
+                            ? "bg-red-600 text-white"
+                            : "bg-red-50 text-red-700 hover:bg-red-100"
+                        }`}
+                      >
+                        Over (&gt;100%) · {overList.length}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setUtilTab("full")}
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition ${
+                          utilTab === "full"
+                            ? "bg-emerald-600 text-white"
+                            : "bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+                        }`}
+                      >
+                        100% · {fullList.length}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setUtilTab("under")}
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition ${
+                          utilTab === "under"
+                            ? "bg-blue-600 text-white"
+                            : "bg-blue-50 text-blue-700 hover:bg-blue-100"
+                        }`}
+                      >
+                        Under (&lt;100%) · {underList.length}
+                      </button>
+                    </div>
+                    <input
+                      type="search"
+                      value={utilSearch}
+                      onChange={(e) => setUtilSearch(e.target.value)}
+                      placeholder="Search name or ID..."
+                      className="h-7 w-full sm:w-44 rounded-lg border border-navy-900/15 px-2.5 text-[11px] text-navy-900 focus:border-navy-700 focus:outline-none"
+                    />
                   </div>
 
-                  <div className="max-h-64 overflow-y-auto divide-y divide-neutral-100 pr-1">
-                    {activeUtilList.map((r) => (
-                      <div key={`${r.employeeId}-${r.fullName}`} className="flex items-center justify-between py-2 text-xs gap-3">
-                        <div className="min-w-0 flex items-center gap-2">
-                          {r.employeeId && (
-                            <span className="font-mono text-[10.5px] font-semibold px-1.5 py-0.5 rounded bg-navy-50 text-navy-700 shrink-0">
-                              {r.employeeId}
+                  <div className="max-h-72 overflow-y-auto divide-y divide-neutral-100 pr-1">
+                    {filteredUtilList.map((r) => {
+                      const hasProjects = Boolean(r.projects && r.projects.length > 0);
+                      const isExpanded = expandedUtilIds.has(r.employeeId);
+                      return (
+                        <div key={`${r.employeeId}-${r.fullName}`} className="py-2">
+                          <div
+                            onClick={() => {
+                              if (!hasProjects) return;
+                              setExpandedUtilIds((prev) => {
+                                const next = new Set(prev);
+                                if (next.has(r.employeeId)) next.delete(r.employeeId);
+                                else next.add(r.employeeId);
+                                return next;
+                              });
+                            }}
+                            className={`flex items-center justify-between text-xs gap-3 ${hasProjects ? "cursor-pointer hover:bg-neutral-50/70 rounded px-1 -mx-1 py-0.5" : ""}`}
+                          >
+                            <div className="min-w-0 flex items-center gap-2">
+                              {r.employeeId && (
+                                <span className="font-mono text-[10.5px] font-semibold px-1.5 py-0.5 rounded bg-navy-50 text-navy-700 shrink-0">
+                                  {r.employeeId}
+                                </span>
+                              )}
+                              <span className="font-semibold text-navy-900 truncate">{r.fullName}</span>
+                              {r.department && (
+                                <span className="text-navy-400 truncate hidden sm:inline">· {r.department}</span>
+                              )}
+                              {hasProjects && (
+                                <span className="text-[10px] text-navy-400 shrink-0">
+                                  ({r.projects!.length} {r.projects!.length === 1 ? "proj" : "projs"} {isExpanded ? "▾" : "▸"})
+                                </span>
+                              )}
+                            </div>
+                            <span
+                              className={
+                                r.totalPercent > 100
+                                  ? "text-[11px] font-bold text-red-700 bg-red-50 border border-red-200 px-2 py-0.5 rounded-full shrink-0"
+                                  : r.totalPercent === 100
+                                    ? "text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full shrink-0"
+                                    : r.totalPercent === 0
+                                      ? "text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full shrink-0"
+                                      : "text-[11px] font-bold text-blue-700 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded-full shrink-0"
+                              }
+                            >
+                              {r.totalPercent > 100
+                                ? `${r.totalPercent}% (Over)`
+                                : r.totalPercent === 100
+                                  ? "100% (Optimal)"
+                                  : r.totalPercent === 0
+                                    ? "0% (Bench)"
+                                    : `${r.totalPercent}% allocated`}
                             </span>
-                          )}
-                          <span className="font-semibold text-navy-900 truncate">{r.fullName}</span>
-                          {r.department && (
-                            <span className="text-navy-400 truncate hidden sm:inline">· {r.department}</span>
+                          </div>
+                          {isExpanded && r.projects && r.projects.length > 0 && (
+                            <div className="mt-1.5 ml-3 pl-3 border-l-2 border-navy-200 space-y-1">
+                              {r.projects.map((p) => (
+                                <div key={`${r.employeeId}-${p.projectId}`} className="flex items-center justify-between gap-2 text-[11px] text-navy-600">
+                                  <Link href={`/pmt/${p.projectCode || p.projectId}?tab=team`} className="truncate hover:underline">
+                                    <span className="font-mono font-semibold text-navy-800">{p.projectCode}</span>{" "}
+                                    {p.projectName}
+                                    {(p.startDate || p.endDate) && (
+                                      <span className="text-navy-400 ml-1">
+                                        ({p.startDate || "…"} → {p.endDate || "…"})
+                                      </span>
+                                    )}
+                                  </Link>
+                                  <span className="font-semibold text-navy-900 shrink-0">{p.allocationPercent}%</span>
+                                </div>
+                              ))}
+                            </div>
                           )}
                         </div>
-                        <span
-                          className={
-                            r.totalPercent > 100
-                              ? "text-[11px] font-bold text-red-700 bg-red-50 border border-red-200 px-2 py-0.5 rounded-full shrink-0"
-                              : r.totalPercent === 100
-                                ? "text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full shrink-0"
-                                : r.totalPercent === 0
-                                  ? "text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full shrink-0"
-                                  : "text-[11px] font-bold text-blue-700 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded-full shrink-0"
-                          }
-                        >
-                          {r.totalPercent > 100
-                            ? `${r.totalPercent}% (Over)`
-                            : r.totalPercent === 100
-                              ? "100% (Optimal)"
-                              : r.totalPercent === 0
-                                ? "0% (Bench)"
-                                : `${r.totalPercent}% allocated`}
-                        </span>
-                      </div>
-                    ))}
-                    {activeUtilList.length === 0 && (
+                      );
+                    })}
+                    {filteredUtilList.length === 0 && (
                       <div className="py-8 text-center text-navy-400 text-xs">
-                        No resources in this category
+                        No resources match this filter
                       </div>
                     )}
                   </div>

@@ -5,7 +5,7 @@ import { getProjects } from "@/lib/api";
 import { getSession, projectsManagedBy, projectsAllocatedTo } from "@/lib/auth";
 import { canSeeProjectFinancials, redactProjectFinancials } from "@/lib/permissions";
 import { computeProjectHealth, computeIncompleteReasons } from "@/lib/project-health";
-import { buildEmployeeResolver, effectiveAllocationPercent, todayIST } from "@/lib/allocations";
+import { buildAllocationReport, todayIST } from "@/lib/allocations";
 
 export const dynamic = "force-dynamic";
 
@@ -284,14 +284,29 @@ export default async function PMTDashboardPage() {
   }
 
   // Inactive / never logged-in users & Resource Utilisation (Admin only)
+  interface ResourceUtilItem {
+    employeeId: string;
+    fullName: string;
+    department: string | null;
+    totalPercent: number;
+    projects: Array<{
+      projectId: string;
+      projectCode: string;
+      projectName: string;
+      allocationPercent: number;
+      startDate: string | null;
+      endDate: string | null;
+    }>;
+  }
   let inactiveUsers: Array<{ id: string; fullName: string; email: string; lastLoginAt: string | null }> = [];
-  let underUtilisedResources: Array<{ employeeId: string; fullName: string; department: string | null; totalPercent: number }> = [];
-  let fullyUtilisedResources: Array<{ employeeId: string; fullName: string; department: string | null; totalPercent: number }> = [];
-  let overUtilisedResources: Array<{ employeeId: string; fullName: string; department: string | null; totalPercent: number }> = [];
+  let underUtilisedResources: ResourceUtilItem[] = [];
+  let fullyUtilisedResources: ResourceUtilItem[] = [];
+  let overUtilisedResources: ResourceUtilItem[] = [];
+  const utilAsOfDate = todayIST();
   if (isAdmin) {
     const cutoff = new Date();
     cutoff.setDate(cutoff.getDate() - 30);
-    const [userRows, allUsers, empRows, allocRows] = await Promise.all([
+    const [userRows, allocReport] = await Promise.all([
       identityDb("users")
         .where("is_active", true)
         .andWhere(function () {
@@ -301,34 +316,7 @@ export default async function PMTDashboardPage() {
         .orderByRaw("last_login_at ASC NULLS FIRST")
         .limit(50)
         .catch(() => []),
-      identityDb("users")
-        .select("id", "darwinbox_ref", "email", "full_name")
-        .catch(() => []),
-      identityDb("employee_master")
-        .where("is_active", true)
-        .select("employee_id", "full_name", "company_email_id", "department")
-        .catch(() => []),
-      projectDb("project_team_members as m")
-        .join("projects as p", "p.id", "m.project_id")
-        .whereNull("p.scrapped_at")
-        .andWhere(function () {
-          this.whereNull("p.status").orWhereNotIn("p.status", ["closed", "cancelled", "scrapped"]);
-        })
-        .andWhere(function () {
-          this.where("m.is_active", true).orWhereNull("m.is_active");
-        })
-        .select(
-          "m.employee_id",
-          "m.user_id",
-          "m.user_name",
-          "m.allocation_percent",
-          "m.start_date",
-          "m.end_date",
-          "m.allocation_periods",
-          "p.start_date as project_start_date",
-          "p.planned_end_date as project_planned_end_date"
-        )
-        .catch(() => []),
+      buildAllocationReport({ asOf: utilAsOfDate }),
     ]);
 
     inactiveUsers = (userRows as any[]).map((u) => ({
@@ -338,32 +326,20 @@ export default async function PMTDashboardPage() {
       lastLoginAt: u.last_login_at ? new Date(u.last_login_at).toISOString().slice(0, 10) : null,
     }));
 
-    const todayStr = todayIST();
-    const resolveEmployeeId = buildEmployeeResolver(
-      empRows as any[],
-      allUsers as any[],
-      allocRows as any[]
-    );
-    const allocByEmp = new Map<string, number>();
-    for (const a of allocRows as any[]) {
-      const pct = effectiveAllocationPercent(a, { asOf: todayStr });
-      if (pct === null) continue;
-      const canonicalEmpId = resolveEmployeeId(a);
-      if (!canonicalEmpId) continue;
-      allocByEmp.set(canonicalEmpId, (allocByEmp.get(canonicalEmpId) ?? 0) + pct);
-    }
-
-    const allResourceUtil = (empRows as any[]).map((e) => {
-      const empId = String(e.employee_id || "").trim();
-      const name = String(e.full_name || "Unknown");
-      const totalPercent = allocByEmp.get(empId) ?? 0;
-      return {
-        employeeId: empId,
-        fullName: name,
-        department: e.department ? String(e.department) : null,
-        totalPercent: Math.round(totalPercent),
-      };
-    });
+    const allResourceUtil: ResourceUtilItem[] = allocReport.rows.map((r) => ({
+      employeeId: r.employeeId,
+      fullName: r.fullName,
+      department: r.department,
+      totalPercent: Math.round(r.totalPercent),
+      projects: r.projects.map((p) => ({
+        projectId: p.projectId,
+        projectCode: p.projectCode,
+        projectName: p.projectName,
+        allocationPercent: Math.round(p.allocationPercent),
+        startDate: p.startDate,
+        endDate: p.endDate,
+      })),
+    }));
 
     underUtilisedResources = allResourceUtil
       .filter((r) => r.totalPercent < 100)
@@ -378,7 +354,6 @@ export default async function PMTDashboardPage() {
       .sort((a, b) => b.totalPercent - a.totalPercent || a.fullName.localeCompare(b.fullName));
   }
 
-  const utilAsOfDate = todayIST();
   const executiveKpis = {
     healthCounts,
     classCounts,

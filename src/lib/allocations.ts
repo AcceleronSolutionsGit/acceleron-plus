@@ -142,8 +142,11 @@ export function effectiveAllocationPercent(
 ): number | null {
   const rowStart = toDateInput(row.start_date as string) || null;
   const rowEnd = toDateInput(row.end_date as string) || null;
-  const start = rowStart || toDateInput(row.project_start_date as string) || null;
-  const end = rowEnd || toDateInput(row.project_planned_end_date as string) || null;
+  // Bound allocation dates by the member row's own start/end dates (matching
+  // `commitmentsFor` in staffing.ts). Do not expire an active member allocation
+  // just because an active/delayed project's planned_end_date has passed.
+  const start = rowStart;
+  const end = rowEnd;
   const rawPeriods = parseAllocationPeriods(row.allocation_periods);
   const basePct = Number(row.allocation_percent ?? 0);
 
@@ -151,6 +154,8 @@ export function effectiveAllocationPercent(
   // was updated without rewriting allocation_periods.
   let periods = rawPeriods;
   if (periods && periods.length > 0 && rowStart && rowEnd) {
+    const pMinStart = periods.reduce((min, p) => (p.startDate < min ? p.startDate : min), periods[0].startDate);
+    const pMaxEnd = periods.reduce((max, p) => (p.endDate > max ? p.endDate : max), periods[0].endDate);
     if (
       periods.length === 1 &&
       (periods[0].startDate !== rowStart ||
@@ -159,6 +164,13 @@ export function effectiveAllocationPercent(
     ) {
       periods = null;
     } else if (!periods.some((p) => overlapsRange(rowStart, rowEnd, p.startDate, p.endDate))) {
+      periods = null;
+    } else if (
+      opts.asOf &&
+      liveOn(opts.asOf, rowStart, rowEnd) &&
+      (pMinStart > rowStart || pMaxEnd < rowEnd) &&
+      !periods.some((p) => liveOn(opts.asOf!, p.startDate, p.endDate))
+    ) {
       periods = null;
     }
   }
