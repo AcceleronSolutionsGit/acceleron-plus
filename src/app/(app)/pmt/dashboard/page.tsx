@@ -300,8 +300,10 @@ export default async function PMTDashboardPage() {
   }
   let inactiveUsers: Array<{ id: string; fullName: string; email: string; lastLoginAt: string | null }> = [];
   let underUtilisedResources: ResourceUtilItem[] = [];
+  let benchResources: ResourceUtilItem[] = [];
   let fullyUtilisedResources: ResourceUtilItem[] = [];
   let overUtilisedResources: ResourceUtilItem[] = [];
+  let avgUtilisation = 0;
   const utilAsOfDate = todayIST();
   if (isAdmin) {
     const cutoff = new Date();
@@ -326,6 +328,8 @@ export default async function PMTDashboardPage() {
       lastLoginAt: u.last_login_at ? new Date(u.last_login_at).toISOString().slice(0, 10) : null,
     }));
 
+    avgUtilisation = allocReport.summary.averageUtilisation;
+
     const allResourceUtil: ResourceUtilItem[] = allocReport.rows.map((r) => ({
       employeeId: r.employeeId,
       fullName: r.fullName,
@@ -341,9 +345,13 @@ export default async function PMTDashboardPage() {
       })),
     }));
 
+    benchResources = allResourceUtil
+      .filter((r) => r.totalPercent === 0)
+      .sort((a, b) => a.fullName.localeCompare(b.fullName));
+
     underUtilisedResources = allResourceUtil
-      .filter((r) => r.totalPercent < 100)
-      .sort((a, b) => a.totalPercent - b.totalPercent || a.fullName.localeCompare(b.fullName));
+      .filter((r) => r.totalPercent > 0 && r.totalPercent < 100)
+      .sort((a, b) => b.totalPercent - a.totalPercent || a.fullName.localeCompare(b.fullName));
 
     fullyUtilisedResources = allResourceUtil
       .filter((r) => r.totalPercent === 100)
@@ -363,6 +371,8 @@ export default async function PMTDashboardPage() {
     incompleteCount,
     inactiveUsers,
     utilAsOfDate,
+    avgUtilisation,
+    benchResources,
     underUtilisedResources,
     fullyUtilisedResources,
     overUtilisedResources,

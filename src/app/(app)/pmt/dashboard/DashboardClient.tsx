@@ -107,6 +107,14 @@ export function DashboardClient({
     incompleteCount: number;
     inactiveUsers: Array<{ id: string; fullName: string; email: string; lastLoginAt: string | null }>;
     utilAsOfDate?: string;
+    avgUtilisation?: number;
+    benchResources?: Array<{
+      employeeId: string;
+      fullName: string;
+      department: string | null;
+      totalPercent: number;
+      projects?: Array<{ projectId: string; projectCode: string; projectName: string; allocationPercent: number; startDate: string | null; endDate: string | null }>;
+    }>;
     underUtilisedResources?: Array<{
       employeeId: string;
       fullName: string;
@@ -132,7 +140,7 @@ export function DashboardClient({
 }) {
   const [companyFilter, setCompanyFilter] = useState("");
   const [pmFilter, setPmFilter] = useState("");
-  const [utilTab, setUtilTab] = useState<"all" | "over" | "full" | "under">("all");
+  const [utilTab, setUtilTab] = useState<"all" | "over" | "full" | "under" | "bench">("all");
   const [utilSearch, setUtilSearch] = useState("");
   const [expandedUtilIds, setExpandedUtilIds] = useState<Set<string>>(new Set());
 
@@ -848,14 +856,16 @@ export function DashboardClient({
       {/* ── Band 6: Resource & Account Governance (Admin only) ───── */}
       {userRole === "admin" &&
         executiveKpis &&
-        ((executiveKpis.underUtilisedResources && executiveKpis.underUtilisedResources.length > 0) ||
+        ((executiveKpis.benchResources && executiveKpis.benchResources.length > 0) ||
+          (executiveKpis.underUtilisedResources && executiveKpis.underUtilisedResources.length > 0) ||
           (executiveKpis.fullyUtilisedResources && executiveKpis.fullyUtilisedResources.length > 0) ||
           (executiveKpis.overUtilisedResources && executiveKpis.overUtilisedResources.length > 0) ||
           executiveKpis.inactiveUsers.length > 0) && (() => {
           const overList = executiveKpis.overUtilisedResources ?? [];
           const fullList = executiveKpis.fullyUtilisedResources ?? [];
           const underList = executiveKpis.underUtilisedResources ?? [];
-          const allList = [...overList, ...fullList, ...underList];
+          const benchList = executiveKpis.benchResources ?? [];
+          const allList = [...overList, ...fullList, ...underList, ...benchList];
           const activeUtilList =
             utilTab === "over"
               ? overList
@@ -863,7 +873,9 @@ export function DashboardClient({
                 ? fullList
                 : utilTab === "under"
                   ? underList
-                  : allList;
+                  : utilTab === "bench"
+                    ? benchList
+                    : allList;
 
           const qUtil = utilSearch.trim().toLowerCase();
           const filteredUtilList = qUtil
@@ -889,7 +901,8 @@ export function DashboardClient({
                       </h3>
                       <p className="text-[11px] text-navy-400 mt-0.5">
                         {executiveKpis?.utilAsOfDate ? `As of ${executiveKpis.utilAsOfDate} · ` : ""}
-                        Over-utilised (&gt;100%), 100% allocated, and under-utilised (&lt;100%)
+                        {executiveKpis?.avgUtilisation !== undefined ? `Avg ${executiveKpis.avgUtilisation}% · ` : ""}
+                        Over-utilised, 100%, partly allocated, and bench
                       </p>
                     </div>
                     <div className="flex items-center gap-3 shrink-0">
@@ -948,6 +961,17 @@ export function DashboardClient({
                         }`}
                       >
                         Under (&lt;100%) · {underList.length}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setUtilTab("bench")}
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition ${
+                          utilTab === "bench"
+                            ? "bg-amber-600 text-white"
+                            : "bg-amber-50 text-amber-800 hover:bg-amber-100"
+                        }`}
+                      >
+                        Bench (0%) · {benchList.length}
                       </button>
                     </div>
                     <input

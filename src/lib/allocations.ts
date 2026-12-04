@@ -104,7 +104,7 @@ export interface AllocationQuery {
  * over-allocation, and the two must agree or the warning and the report
  * will contradict each other.
  */
-const DEAD_STATUSES = ["closed", "cancelled"];
+const DEAD_STATUSES = ["closed", "cancelled", "scrapped"];
 
 function liveOn(asOf: string | null, start: string | null, end: string | null): boolean {
   if (!asOf) return true;
