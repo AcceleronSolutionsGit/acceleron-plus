@@ -4,6 +4,7 @@ import { serverError } from "@/lib/route-helpers";
 import { buildAllocationReport, type AllocationQuery } from "@/lib/allocations";
 
 export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
 /**
  * Who is on what, across every project at once.
@@ -34,7 +35,10 @@ export async function GET(req: Request) {
       includeInactive: searchParams.get("includeInactive") === "1",
     };
 
-    return NextResponse.json({ success: true, report: await buildAllocationReport(query) });
+    return NextResponse.json(
+      { success: true, report: await buildAllocationReport(query) },
+      { headers: { "Cache-Control": "no-store, no-cache, must-revalidate" } }
+    );
   } catch (err) {
     return serverError("reports.allocations", err);
   }

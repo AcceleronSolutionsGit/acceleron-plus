@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 import { projectDb, identityDb } from "@/lib/db";
 import { requireProjectCapability, can } from "@/lib/auth";
 import {
@@ -447,6 +448,15 @@ export async function POST(req: Request, context: Params) {
         updated_at: new Date(),
       })
       .returning("*");
+
+    try {
+      revalidatePath("/pmt/dashboard");
+      revalidatePath("/pmt/pm-dashboard");
+      revalidatePath("/pmt/allocation-report");
+      revalidatePath("/admin/allocations");
+    } catch {
+      // Ignore revalidatePath in non-Next environments
+    }
 
     return NextResponse.json(
       {

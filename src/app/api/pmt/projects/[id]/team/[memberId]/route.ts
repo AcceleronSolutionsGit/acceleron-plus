@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 import { projectDb } from "@/lib/db";
 import { requireProjectCapability, can } from "@/lib/auth";
 import {
@@ -18,6 +19,17 @@ import { toDateInput } from "@/lib/dates";
 export const runtime = "nodejs";
 
 type Params = { params: Promise<{ id: string; memberId: string }> };
+
+function revalidateAllocationViews() {
+  try {
+    revalidatePath("/pmt/dashboard");
+    revalidatePath("/pmt/pm-dashboard");
+    revalidatePath("/pmt/allocation-report");
+    revalidatePath("/admin/allocations");
+  } catch {
+    // Ignore revalidatePath in non-Next environments
+  }
+}
 
 // ─── PATCH — change an assignment ──────────────────────────────────
 
@@ -307,6 +319,8 @@ export async function PATCH(req: Request, context: Params) {
       .update(updates)
       .returning("*");
 
+    revalidateAllocationViews();
+
     return NextResponse.json({
       success: true,
       member: can(guard.access, "team.viewCost") ? updated : withoutTeamCost(updated),
@@ -354,6 +368,8 @@ export async function DELETE(_req: Request, context: Params) {
         .update({ is_active: false, updated_at: new Date() })
         .returning("*");
 
+      revalidateAllocationViews();
+
       return NextResponse.json({
         success: true,
         member: updated,
@@ -363,6 +379,7 @@ export async function DELETE(_req: Request, context: Params) {
     }
 
     await projectDb("project_team_members").where({ id: memberId, project_id: project.id }).del();
+    revalidateAllocationViews();
     return NextResponse.json({ success: true, deletedId: memberId });
   } catch (err) {
     return serverError("team.item.DELETE", err);

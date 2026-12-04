@@ -5,6 +5,9 @@ import { projectDb, itsmDb } from "@/lib/db";
 import { requireProjectCapability, can } from "@/lib/auth";
 import { redactProjectFinancials } from "@/lib/permissions";
 import { setProjectManagers, ManagerInputError } from "@/lib/project-managers";
+import { toDateInput } from "@/lib/dates";
+import { parseAllocationPeriods, plannedCostFor } from "@/lib/staffing";
+import { todayIST } from "@/lib/allocations";
 import type { Project } from "@/lib/types";
 import { notifyAsync, events } from "@/lib/notifications";
 
@@ -222,6 +225,110 @@ export async function PATCH(req: Request, context: { params: Promise<{ id: strin
       await projectDb("projects").where("id", projectId).update(projectUpdate);
     }
 
+    // Keep active team member allocations in sync when the project's timeline changes.
+    // Especially important when a past/expired project's planned_end_date is extended so
+    // team members who had ended on or before today become active again automatically.
+    if (touchesDates) {
+      const oldStart = toDateInput(existing.start_date) || null;
+      const oldEnd = toDateInput(existing.planned_end_date) || null;
+      const newStart =
+        toDateInput(projectUpdate.start_date !== undefined ? projectUpdate.start_date : existing.start_date) || null;
+      const newEnd =
+        toDateInput(projectUpdate.planned_end_date !== undefined ? projectUpdate.planned_end_date : existing.planned_end_date) || null;
+      const today = todayIST();
+
+      if (newStart !== oldStart || newEnd !== oldEnd) {
+        const activeMembers = (await projectDb("project_team_members")
+          .where("project_id", projectId)
+          .andWhere(function () {
+            this.where("is_active", true).orWhereNull("is_active");
+          })
+          .select("*")) as Record<string, unknown>[];
+
+        for (const m of activeMembers) {
+          const mStart = toDateInput(m.start_date as string) || null;
+          const mEnd = toDateInput(m.end_date as string) || null;
+
+          let nextMStart = mStart;
+          if (newStart && newStart !== oldStart && mStart && (mStart === oldStart || mStart < newStart)) {
+            nextMStart = newStart;
+          }
+
+          let nextMEnd = mEnd;
+          if (newEnd && newEnd !== oldEnd && mEnd) {
+            if (mEnd > newEnd) {
+              nextMEnd = newEnd;
+            } else if (oldEnd && newEnd > oldEnd && (mEnd === oldEnd || mEnd < today)) {
+              nextMEnd = newEnd;
+            } else if (!oldEnd && mEnd < today && newEnd >= today) {
+              nextMEnd = newEnd;
+            }
+          }
+
+          if (nextMStart && nextMEnd && nextMEnd < nextMStart) {
+            nextMEnd = nextMStart;
+          }
+
+          const periods = parseAllocationPeriods(m.allocation_periods);
+          let nextPeriods = periods;
+          let periodsChanged = false;
+          if (periods && periods.length > 0) {
+            nextPeriods = periods.map((p, idx) => {
+              const pStart =
+                newStart && newStart !== oldStart && (p.startDate === oldStart || p.startDate < newStart)
+                  ? newStart
+                  : p.startDate;
+              let pEnd = p.endDate;
+              if (newEnd && newEnd !== oldEnd) {
+                if (p.endDate > newEnd) {
+                  pEnd = newEnd;
+                } else if (
+                  oldEnd &&
+                  newEnd > oldEnd &&
+                  (p.endDate === oldEnd ||
+                    (periods.length === 1 && p.endDate < today) ||
+                    (idx === periods.length - 1 && p.endDate < today))
+                ) {
+                  pEnd = newEnd;
+                }
+              }
+              if (pEnd < pStart) pEnd = pStart;
+              return { ...p, startDate: pStart, endDate: pEnd };
+            });
+            periodsChanged = JSON.stringify(nextPeriods) !== JSON.stringify(periods);
+          }
+
+          if (nextMStart !== mStart || nextMEnd !== mEnd || periodsChanged) {
+            const planned = plannedCostFor({
+              startDate: nextMStart,
+              endDate: nextMEnd,
+              allocationPercent: Number(m.allocation_percent ?? 100),
+              allocationPeriods: nextPeriods,
+              dailyCostInr:
+                m.custom_daily_cost_inr != null
+                  ? Number(m.custom_daily_cost_inr)
+                  : m.daily_cost_inr != null
+                    ? Number(m.daily_cost_inr)
+                    : null,
+              dailyBillableRateInr: m.daily_billable_rate_inr != null ? Number(m.daily_billable_rate_inr) : null,
+            });
+            const memberUpdate: Record<string, unknown> = {
+              start_date: nextMStart,
+              end_date: nextMEnd,
+              planned_days: planned.plannedDays,
+              planned_cost_inr: planned.plannedCostInr,
+              planned_billable_inr: planned.plannedBillableInr,
+              updated_at: new Date(),
+            };
+            if (periodsChanged) {
+              memberUpdate.allocation_periods = JSON.stringify(nextPeriods);
+            }
+            await projectDb("project_team_members").where("id", String(m.id)).update(memberUpdate);
+          }
+        }
+      }
+    }
+
     // 3. Phase sync with ITSM project_contexts
     const newPhase = body.currentPhase ?? body.phase ?? body.current_phase;
     const ctxUpdate: Record<string, any> = {
@@ -293,6 +400,10 @@ export async function PATCH(req: Request, context: { params: Promise<{ id: strin
       revalidatePath(`/pmt/${projectId}/edit`);
       revalidatePath(`/pmt/${projectCode}/edit`);
       revalidatePath("/pmt");
+      revalidatePath("/pmt/dashboard");
+      revalidatePath("/pmt/pm-dashboard");
+      revalidatePath("/pmt/allocation-report");
+      revalidatePath("/admin/allocations");
     } catch (e) {
       // Ignore revalidatePath in non-Next environments
     }

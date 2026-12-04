@@ -133,6 +133,19 @@ export function AllocationReportClient({ isAdmin = false }: { isAdmin?: boolean 
     return () => clearTimeout(t);
   }, [load, search]);
 
+  useEffect(() => {
+    const onFocus = () => load();
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") load();
+    };
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [load]);
+
   const filteredRows = useMemo(() => {
     if (!report) return [];
     let list = report.rows;

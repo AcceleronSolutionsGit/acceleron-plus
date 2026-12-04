@@ -55,7 +55,7 @@ export function AllocationsClient() {
     setLoading(true);
     setError("");
     try {
-      const res = await fetch(`/api/reports/allocations?${params.toString()}`);
+      const res = await fetch(`/api/reports/allocations?${params.toString()}`, { cache: "no-store" });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(data.error || "Could not load the allocation report.");
@@ -75,6 +75,19 @@ export function AllocationsClient() {
     const timer = setTimeout(load, search ? 300 : 0);
     return () => clearTimeout(timer);
   }, [load, search]);
+
+  useEffect(() => {
+    const onFocus = () => load();
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") load();
+    };
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [load]);
 
   const rows = useMemo(() => {
     if (!report) return [];
