@@ -22,6 +22,7 @@ import { Combobox } from "@/components/ui/Combobox";
 import { SegmentedControl } from "@/components/ui/Tabs";
 import { DropdownPanel } from "@/components/ui/DropdownPanel";
 import { Toaster, toast } from "@/components/ui/Toast";
+import { withBase } from "@/lib/base-path";
 import { PmtHeaderTabs } from "@/components/layout/PmtHeaderTabs";
 import {
   ManagerPickerPanel,
@@ -297,6 +298,9 @@ export function ProjectListClient({
   const [projects, setProjects] = useState<EnrichedProject[]>(initialProjects);
   const [showTransferAms, setShowTransferAms] = useState(false);
   const [transferSelected, setTransferSelected] = useState<Set<string>>(new Set());
+  const [transferSearch, setTransferSearch] = useState("");
+  const [transferTargetAms, setTransferTargetAms] = useState(true);
+  const [transferError, setTransferError] = useState("");
   const [transferBusy, setTransferBusy] = useState(false);
   const [exportingIncomplete, setExportingIncomplete] = useState<"xlsx" | "csv" | null>(null);
   const [selectedIncomplete, setSelectedIncomplete] = useState<EnrichedProject | null>(null);
@@ -950,6 +954,9 @@ export function ProjectListClient({
               variant="secondary"
               onClick={() => {
                 setTransferSelected(new Set());
+                setTransferSearch("");
+                setTransferError("");
+                setTransferTargetAms(section !== "ams");
                 setShowTransferAms(true);
               }}
             >
@@ -1226,9 +1233,13 @@ export function ProjectListClient({
           <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-navy-900/10 space-y-4">
             <div className="flex items-start justify-between gap-2">
               <div>
-                <h2 className="text-lg font-bold text-navy-900">Transfer Projects to AMS</h2>
+                <h2 className="text-lg font-bold text-navy-900">
+                  {transferTargetAms ? "Transfer Projects to AMS" : "Move AMS Projects to Delivery"}
+                </h2>
                 <p className="text-xs text-navy-500 mt-0.5">
-                  Select existing projects to move into the AMS section (MSR, Tickets, Billing).
+                  {transferTargetAms
+                    ? "Select existing projects to move into the AMS section (MSR, Tickets, Billing)."
+                    : "Select AMS projects to move back to standard Projects."}
                 </p>
               </div>
               <button
@@ -1240,10 +1251,72 @@ export function ProjectListClient({
               </button>
             </div>
 
+            <div className="flex items-center gap-2">
+              <div className="inline-flex rounded-lg bg-neutral-100 p-0.5 text-xs font-semibold">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTransferTargetAms(true);
+                    setTransferSelected(new Set());
+                    setTransferError("");
+                  }}
+                  className={cn(
+                    "px-2.5 py-1 rounded-md transition-colors cursor-pointer",
+                    transferTargetAms ? "bg-navy-900 text-white" : "text-navy-600 hover:text-navy-900"
+                  )}
+                >
+                  To AMS ({sectionCounts.projCount})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTransferTargetAms(false);
+                    setTransferSelected(new Set());
+                    setTransferError("");
+                  }}
+                  className={cn(
+                    "px-2.5 py-1 rounded-md transition-colors cursor-pointer",
+                    !transferTargetAms ? "bg-navy-900 text-white" : "text-navy-600 hover:text-navy-900"
+                  )}
+                >
+                  From AMS ({sectionCounts.amsCount})
+                </button>
+              </div>
+              <input
+                type="search"
+                value={transferSearch}
+                onChange={(e) => setTransferSearch(e.target.value)}
+                placeholder="Search code, name, or client..."
+                className="flex-1 h-8 px-2.5 text-xs rounded-lg border border-neutral-200 focus:border-navy-700 focus:outline-none"
+              />
+            </div>
+
+            {transferError && (
+              <div className="rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-xs font-medium text-red-700">
+                {transferError}
+              </div>
+            )}
+
             <div className="max-h-72 overflow-y-auto divide-y divide-neutral-100 border border-neutral-200 rounded-xl">
-              {projects
-                .filter((p) => !p.isAms)
-                .map((p) => {
+              {(() => {
+                const q = transferSearch.trim().toLowerCase();
+                const candidates = projects.filter((p) => {
+                  if (transferTargetAms ? p.isAms : !p.isAms) return false;
+                  if (!q) return true;
+                  return (
+                    (p.code || "").toLowerCase().includes(q) ||
+                    (p.name || "").toLowerCase().includes(q) ||
+                    (p.clientCompanyName || "").toLowerCase().includes(q)
+                  );
+                });
+                if (candidates.length === 0) {
+                  return (
+                    <div className="px-4 py-8 text-center text-xs text-navy-400">
+                      No matching projects found.
+                    </div>
+                  );
+                }
+                return candidates.map((p) => {
                   const checked = transferSelected.has(p.id);
                   return (
                     <label
@@ -1272,7 +1345,8 @@ export function ProjectListClient({
                       </span>
                     </label>
                   );
-                })}
+                });
+              })()}
             </div>
 
             <div className="flex items-center justify-end gap-2 pt-2 border-t border-neutral-100">
@@ -1285,33 +1359,48 @@ export function ProjectListClient({
                 loading={transferBusy}
                 onClick={async () => {
                   setTransferBusy(true);
+                  setTransferError("");
                   try {
-                    const res = await fetch("/api/pmt/projects/ams", {
+                    const res = await fetch(withBase("/api/pmt/projects/ams"), {
                       method: "POST",
                       headers: { "Content-Type": "application/json" },
                       body: JSON.stringify({
                         projectIds: Array.from(transferSelected),
-                        isAms: true,
+                        isAms: transferTargetAms,
                       }),
                     });
+                    const data = await res.json().catch(() => ({}));
                     if (res.ok) {
                       setProjects((prev) =>
                         prev.map((p) =>
-                          transferSelected.has(p.id) ? { ...p, isAms: true } : p
+                          transferSelected.has(p.id) ? { ...p, isAms: transferTargetAms } : p
                         )
                       );
-                      toast.success(`Transferred ${transferSelected.size} project(s) to AMS.`);
+                      toast.success(
+                        transferTargetAms
+                          ? `Transferred ${transferSelected.size} project(s) to AMS.`
+                          : `Moved ${transferSelected.size} project(s) back to Projects.`
+                      );
                       setShowTransferAms(false);
-                      setSection("ams");
+                      setSection(transferTargetAms ? "ams" : "projects");
+                      setCurrentPage(1);
+                      router.refresh();
                     } else {
-                      toast.error("Failed to transfer projects to AMS.");
+                      const msg = data.error || "Failed to update AMS status.";
+                      setTransferError(msg);
+                      toast.error(msg);
                     }
+                  } catch (err) {
+                    const msg = err instanceof Error ? err.message : "Network error updating AMS status.";
+                    setTransferError(msg);
+                    toast.error(msg);
                   } finally {
                     setTransferBusy(false);
                   }
                 }}
               >
-                Transfer {transferSelected.size > 0 ? `(${transferSelected.size})` : ""} to AMS
+                {transferTargetAms ? "Transfer" : "Move"} {transferSelected.size > 0 ? `(${transferSelected.size})` : ""}{" "}
+                {transferTargetAms ? "to AMS" : "to Projects"}
               </Button>
             </div>
           </div>

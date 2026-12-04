@@ -17,6 +17,7 @@ import {
   ticketTypeColor, ticketTypeDotColor, cn, cleanProjectName, cleanProjectDesc,
 } from "@/lib/utils";
 import { toDateInput } from "@/lib/dates";
+import { withBase } from "@/lib/base-path";
 import { phaseColorClass } from "../ProjectListClient";
 import { DocumentsTab } from "./DocumentsTab";
 import { FinancialsTab } from "./FinancialsTab";
@@ -470,19 +471,26 @@ export function ProjectDetailClient({
                 Edit Project
               </Link>
             )}
-            {userRole === "admin" && (
+            {(userRole === "admin" || permissions.canChangeProjectManager) && (
               <button
                 type="button"
                 onClick={async () => {
                   const nextAms = !project.isAms;
-                  const res = await fetch("/api/pmt/projects/ams", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ projectId: project.id, isAms: nextAms }),
-                  });
-                  if (res.ok) {
-                    setProject((prev) => ({ ...prev, isAms: nextAms }));
-                    router.refresh();
+                  try {
+                    const res = await fetch(withBase("/api/pmt/projects/ams"), {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ projectId: project.id, isAms: nextAms }),
+                    });
+                    const data = await res.json().catch(() => ({}));
+                    if (res.ok) {
+                      setProject((prev) => ({ ...prev, isAms: nextAms }));
+                      router.refresh();
+                    } else {
+                      alert(data.error || "Failed to update AMS status.");
+                    }
+                  } catch (err) {
+                    alert(err instanceof Error ? err.message : "Failed to update AMS status.");
                   }
                 }}
                 className={cn(

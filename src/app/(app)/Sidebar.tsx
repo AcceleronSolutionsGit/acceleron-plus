@@ -180,7 +180,15 @@ const SalaryIcon = icon(
 
 const COLLAPSE_KEY = "acceleron.sidebar.collapsed";
 
-export function Sidebar({ user, hasDirectReports = false }: { user: User; hasDirectReports?: boolean }) {
+export function Sidebar({
+  user,
+  hasDirectReports = false,
+  hasManagedProjects = false,
+}: {
+  user: User;
+  hasDirectReports?: boolean;
+  hasManagedProjects?: boolean;
+}) {
   const appRole = deriveAppRole(user.role?.code);
   const allRoles = [appRole, ...(user.roles?.map(r => deriveAppRole(r.code)) || [])];
   const isAdmin = allRoles.includes("admin");
@@ -361,6 +369,9 @@ export function Sidebar({ user, hasDirectReports = false }: { user: User; hasDir
             {!isPmOrAdmin && (
               <NavItem href="/pmt/mis" icon={<ChartIcon />} label="Project MIS" isCollapsed={isCollapsed} />
             )}
+            {!isPmOrAdmin && hasManagedProjects && (
+              <NavItem href="/pmt/pm-dashboard" icon={<ChartIcon />} label="PM Dashboard" isCollapsed={isCollapsed} />
+            )}
             <NavItem href="/my-timesheet" icon={<ClockIcon />} label="My Timesheet" isCollapsed={isCollapsed} />
             <NavItem href="/my-skills" icon={<SkillIcon />} label="My Skills" isCollapsed={isCollapsed} />
             {phase1 && (
@@ -384,6 +395,12 @@ export function Sidebar({ user, hasDirectReports = false }: { user: User; hasDir
                   href="/pmt/dashboard"
                   icon={<ChartIcon />}
                   label="Dashboard"
+                  isCollapsed={isCollapsed}
+                />
+                <NavItem
+                  href="/pmt/pm-dashboard"
+                  icon={<ChartIcon />}
+                  label="PM Dashboard"
                   isCollapsed={isCollapsed}
                 />
                 <NavItem
@@ -651,6 +668,7 @@ export function Sidebar({ user, hasDirectReports = false }: { user: User; hasDir
                   {!phase1 && <NavItem href="/my-tasks" icon={<TaskIcon />} label="My Tasks" isCollapsed={false} />}
                   <NavItem href="/my-projects" icon={<FolderPlusIcon />} label="My Projects" isCollapsed={false} />
                   {!isPmOrAdmin && <NavItem href="/pmt/mis" icon={<ChartIcon />} label="Project MIS" isCollapsed={false} />}
+                  {!isPmOrAdmin && hasManagedProjects && <NavItem href="/pmt/pm-dashboard" icon={<ChartIcon />} label="PM Dashboard" isCollapsed={false} />}
                   <NavItem href="/my-timesheet" icon={<ClockIcon />} label="My Timesheet" isCollapsed={false} />
                   <NavItem href="/my-skills" icon={<SkillIcon />} label="My Skills" isCollapsed={false} />
                   {phase1 && <NavItem href="/my-tasks" icon={<TaskIcon />} label="My Tasks" isCollapsed={false} comingSoon onComingSoonClick={setComingSoonNotice} />}
@@ -658,6 +676,7 @@ export function Sidebar({ user, hasDirectReports = false }: { user: User; hasDir
                     <>
                       <NavSection label="Project Management" isCollapsed={false} />
                       <NavItem href="/pmt/dashboard" icon={<ChartIcon />} label="Dashboard" isCollapsed={false} />
+                      <NavItem href="/pmt/pm-dashboard" icon={<ChartIcon />} label="PM Dashboard" isCollapsed={false} />
                       <NavItem href="/pmt" icon={<FolderIcon />} label="Projects" isCollapsed={false} />
                       <NavItem href="/pmt?view=ams" icon={<FolderPlusIcon />} label="AMS" isCollapsed={false} />
                       <NavItem href="/pmt?view=incomplete" icon={<ClipboardCheckIcon />} label="Incomplete Info" isCollapsed={false} />

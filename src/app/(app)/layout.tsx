@@ -28,12 +28,14 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // Admins, PMs, and reporting managers see the approval screens.
   const appRole = deriveAppRole(user.role?.code);
   let showApprovals = false;
+  let hasManagedProjects = false;
   if (isPhase1Restricted(appRole)) {
     const [hasReports, managedProjects] = await Promise.all([
       hasDirectReports(user.id),
       projectsStrictlyManagedBy(user.id),
     ]);
-    showApprovals = hasReports || managedProjects.size > 0;
+    hasManagedProjects = managedProjects.size > 0;
+    showApprovals = hasReports || hasManagedProjects;
   } else {
     showApprovals = true;
   }
@@ -42,7 +44,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     <GuideProvider>
       <MobileNavProvider>
         <div className="flex h-screen overflow-hidden bg-canvas">
-          <Sidebar user={user} hasDirectReports={showApprovals} />
+          <Sidebar
+            user={user}
+            hasDirectReports={showApprovals}
+            hasManagedProjects={hasManagedProjects}
+          />
 
           <div className="flex min-w-0 flex-1 flex-col">
             <TopBar user={user} />

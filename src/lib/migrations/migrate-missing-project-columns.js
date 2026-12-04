@@ -52,7 +52,8 @@ async function migrate() {
     { name: "product_name", type: "string" },
     { name: "material_info", type: "text" },
     { name: "group_name", type: "string" },
-    { name: "invoiced_status", type: "string" }
+    { name: "invoiced_status", type: "string" },
+    { name: "is_ams", type: "boolean" }
   ];
 
   await projectDb.schema.alterTable("projects", (t) => {
@@ -66,6 +67,7 @@ async function migrate() {
       await projectDb.schema.alterTable("projects", (t) => {
         if (col.type === "text") t.text(col.name).nullable();
         if (col.type === "string") t.string(col.name).nullable();
+        if (col.type === "boolean") t.boolean(col.name).notNullable().defaultTo(false);
         if (col.type === "decimal") t.decimal(col.name, col.precision || 15, col.scale || 2).defaultTo(0);
       });
     } else {
