@@ -237,7 +237,7 @@ export async function PATCH(req: Request, context: { params: Promise<{ id: strin
         toDateInput(projectUpdate.planned_end_date !== undefined ? projectUpdate.planned_end_date : existing.planned_end_date) || null;
       const today = todayIST();
 
-      if (newStart !== oldStart || newEnd !== oldEnd) {
+      if (newStart !== oldStart || newEnd !== oldEnd || (newEnd && newEnd >= today)) {
         const activeMembers = (await projectDb("project_team_members")
           .where("project_id", projectId)
           .andWhere(function () {
@@ -255,12 +255,12 @@ export async function PATCH(req: Request, context: { params: Promise<{ id: strin
           }
 
           let nextMEnd = mEnd;
-          if (newEnd && newEnd !== oldEnd && mEnd) {
+          if (newEnd && mEnd) {
             if (mEnd > newEnd) {
               nextMEnd = newEnd;
-            } else if (oldEnd && newEnd > oldEnd && (mEnd === oldEnd || mEnd < today)) {
+            } else if (newEnd !== oldEnd && oldEnd && newEnd > oldEnd && (mEnd === oldEnd || mEnd < today)) {
               nextMEnd = newEnd;
-            } else if (!oldEnd && mEnd < today && newEnd >= today) {
+            } else if (newEnd >= today && mEnd < today && mEnd < newEnd) {
               nextMEnd = newEnd;
             }
           }
@@ -279,12 +279,11 @@ export async function PATCH(req: Request, context: { params: Promise<{ id: strin
                   ? newStart
                   : p.startDate;
               let pEnd = p.endDate;
-              if (newEnd && newEnd !== oldEnd) {
+              if (newEnd) {
                 if (p.endDate > newEnd) {
                   pEnd = newEnd;
                 } else if (
-                  oldEnd &&
-                  newEnd > oldEnd &&
+                  ((newEnd !== oldEnd && oldEnd && newEnd > oldEnd) || (newEnd >= today && p.endDate < newEnd)) &&
                   (p.endDate === oldEnd ||
                     (periods.length === 1 && p.endDate < today) ||
                     (idx === periods.length - 1 && p.endDate < today))
