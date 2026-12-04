@@ -24,5 +24,5 @@ export default async function AllocationReportPage() {
     redirect("/pmt");
   }
 
-  return <AllocationReportClient />;
+  return <AllocationReportClient isAdmin={isAdmin} />;
 }

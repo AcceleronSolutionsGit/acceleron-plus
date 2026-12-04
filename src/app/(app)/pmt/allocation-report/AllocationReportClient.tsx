@@ -8,7 +8,7 @@ import { Badge, CodeChip } from "@/components/ui/Badge";
 import { cn } from "@/lib/utils";
 import type { AllocationReport, AllocationState } from "@/lib/allocations";
 
-type Granularity = "daily" | "weekly" | "monthly" | "custom";
+type Granularity = "daily" | "weekly" | "monthly" | "custom" | "all";
 type StateFilter = "all" | "over" | "full" | "under" | "bench";
 type SortKey = "employeeId" | "fullName" | "department" | "totalPercent";
 
@@ -58,7 +58,7 @@ function shiftMonth(ym: string, delta: number): string {
   return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, "0")}`;
 }
 
-export function AllocationReportClient() {
+export function AllocationReportClient({ isAdmin = false }: { isAdmin?: boolean }) {
   const [granularity, setGranularity] = useState<Granularity>("daily");
   const [dayDate, setDayDate] = useState<string>(() => todayISO());
   const [weekAnchor, setWeekAnchor] = useState<string>(() => todayISO());
@@ -89,13 +89,17 @@ export function AllocationReportClient() {
   }, [granularity, dayDate, weekAnchor, monthValue, customFrom, customTo]);
 
   const load = useCallback(async () => {
-    if (!activeRange.from || !activeRange.to) return;
+    if (granularity !== "all" && (!activeRange.from || !activeRange.to)) return;
     setLoading(true);
     setError("");
     try {
       const p = new URLSearchParams();
-      p.set("from", activeRange.from);
-      p.set("to", activeRange.to);
+      if (granularity === "all") {
+        p.set("allDates", "1");
+      } else {
+        p.set("from", activeRange.from);
+        p.set("to", activeRange.to);
+      }
       if (department) p.set("department", department);
       if (location) p.set("location", location);
       if (search.trim()) p.set("search", search.trim());
@@ -112,7 +116,7 @@ export function AllocationReportClient() {
     } finally {
       setLoading(false);
     }
-  }, [activeRange.from, activeRange.to, department, location, search]);
+  }, [granularity, activeRange.from, activeRange.to, department, location, search]);
 
   useEffect(() => {
     const t = setTimeout(load, search ? 250 : 0);
@@ -187,8 +191,8 @@ export function AllocationReportClient() {
           r.department || "",
           r.location || "",
           r.designation || "",
-          activeRange.from,
-          activeRange.to,
+          granularity === "all" ? "All Active" : activeRange.from,
+          granularity === "all" ? "All Active" : activeRange.to,
           r.totalPercent,
           STATE_BADGE[r.state].label,
           r.projects.length,
@@ -204,7 +208,10 @@ export function AllocationReportClient() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `allocation_report_${activeRange.from}_to_${activeRange.to}.csv`;
+    a.download =
+      granularity === "all"
+        ? "allocation_report_all_active.csv"
+        : `allocation_report_${activeRange.from}_to_${activeRange.to}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -222,6 +229,13 @@ export function AllocationReportClient() {
           </p>
         </div>
         <div className="flex items-center gap-2">
+          {isAdmin && (
+            <Link href="/admin/allocations/import">
+              <Button variant="secondary" size="sm">
+                Upload Allocations
+              </Button>
+            </Link>
+          )}
           <Link href="/admin/allocations">
             <Button variant="secondary" size="sm">
               Directory View
@@ -244,6 +258,7 @@ export function AllocationReportClient() {
                 { id: "weekly", label: "Weekly" },
                 { id: "monthly", label: "Monthly" },
                 { id: "custom", label: "Custom Range" },
+                { id: "all", label: "All Active" },
               ] as const
             ).map((g) => (
               <button
@@ -264,6 +279,12 @@ export function AllocationReportClient() {
 
           {/* Date Controls for Selected Granularity */}
           <div className="flex flex-wrap items-center gap-2">
+            {granularity === "all" && (
+              <span className="text-xs font-medium text-navy-600">
+                Showing all active project allocations regardless of start/end dates
+              </span>
+            )}
+
             {granularity === "daily" && (
               <>
                 <Button variant="secondary" size="sm" onClick={() => setDayDate(shiftDays(dayDate, -1))}>
@@ -443,9 +464,11 @@ export function AllocationReportClient() {
           <span>
             Showing <strong className="text-navy-900">{filteredRows.length}</strong> employees for{" "}
             <strong className="text-navy-900">
-              {activeRange.from === activeRange.to
-                ? activeRange.from
-                : `${activeRange.from} to ${activeRange.to}`}
+              {granularity === "all"
+                ? "All active dates"
+                : activeRange.from === activeRange.to
+                  ? activeRange.from
+                  : `${activeRange.from} to ${activeRange.to}`}
             </strong>
           </span>
           <span>Click any row to inspect project allocations</span>
