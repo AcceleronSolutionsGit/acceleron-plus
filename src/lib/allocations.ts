@@ -38,6 +38,7 @@ export interface AllocationEntry {
   endDate: string | null;
   status: string | null;
   allocationPeriods?: AllocationPeriod[] | null;
+  timelineTag?: "past" | "upcoming" | "closed" | "inactive";
 }
 
 export type AllocationState = "bench" | "under" | "full" | "over";
@@ -52,6 +53,8 @@ export interface AllocationRow {
   grade: string | null;
   /** Ordered by allocation, largest first — so "Project 1" is their main one. */
   projects: AllocationEntry[];
+  /** Past, upcoming, closed, or inactive assignments shown for timeline context only. */
+  otherProjects?: AllocationEntry[];
   totalPercent: number;
   state: AllocationState;
 }
@@ -402,6 +405,7 @@ export async function buildAllocationReport(
   const employeeIds = employees.map((e) => String(e.employee_id)).filter(Boolean);
 
   const allocationsByEmployee = new Map<string, AllocationEntry[]>();
+  const otherProjectsByEmployee = new Map<string, AllocationEntry[]>();
 
   if (employeeIds.length > 0) {
     const [allUsers, assignments] = await Promise.all([
@@ -410,12 +414,9 @@ export async function buildAllocationReport(
         .catch(() => [] as Record<string, unknown>[]),
       projectDb("project_team_members as ptm")
         .join("projects as p", "p.id", "ptm.project_id")
-        .andWhere(function () {
-          this.where("ptm.is_active", true).orWhereNull("ptm.is_active");
-        })
         .whereNull("p.scrapped_at")
         .andWhere(function () {
-          this.whereNull("p.status").orWhereNotIn("p.status", DEAD_STATUSES);
+          this.whereNull("p.status").orWhereNotIn("p.status", ["cancelled", "scrapped"]);
         })
         .select(
           "ptm.employee_id",
@@ -427,6 +428,7 @@ export async function buildAllocationReport(
           "ptm.start_date",
           "ptm.end_date",
           "ptm.allocation_periods",
+          "ptm.is_active",
           "p.code",
           "p.name",
           "p.status",
@@ -443,26 +445,61 @@ export async function buildAllocationReport(
       const employeeId = resolveEmployeeId(row);
       if (!employeeId) continue;
 
-      const effectivePct = effectiveAllocationPercent(row, { asOf, from, to });
-      if (effectivePct === null) continue;
+      const isActiveRow =
+        row.is_active === true || row.is_active === null || row.is_active === undefined;
+      const statusLower = String(row.status ?? "").toLowerCase();
+      const isLiveProject = !DEAD_STATUSES.includes(statusLower);
+
+      const effectivePct =
+        isActiveRow && isLiveProject
+          ? effectiveAllocationPercent(row, { asOf, from, to })
+          : null;
 
       const start = toDateInput(row.start_date as string) || toDateInput(row.project_start_date as string) || null;
       const end = toDateInput(row.end_date as string) || toDateInput(row.project_planned_end_date as string) || null;
 
-      const list = allocationsByEmployee.get(employeeId) ?? [];
-      list.push({
-        projectId: String(row.project_id),
-        projectCode: String(row.code ?? ""),
-        projectName: String(row.name ?? ""),
-        clientCompanyName: row.client_company_name ? String(row.client_company_name) : null,
-        roleInProject: row.role_in_project ? String(row.role_in_project) : null,
-        allocationPercent: effectivePct,
-        startDate: start,
-        endDate: end,
-        status: row.status ? String(row.status) : null,
-        allocationPeriods: parseAllocationPeriods(row.allocation_periods),
-      });
-      allocationsByEmployee.set(employeeId, list);
+      if (effectivePct !== null) {
+        const list = allocationsByEmployee.get(employeeId) ?? [];
+        list.push({
+          projectId: String(row.project_id),
+          projectCode: String(row.code ?? ""),
+          projectName: String(row.name ?? ""),
+          clientCompanyName: row.client_company_name ? String(row.client_company_name) : null,
+          roleInProject: row.role_in_project ? String(row.role_in_project) : null,
+          allocationPercent: effectivePct,
+          startDate: start,
+          endDate: end,
+          status: row.status ? String(row.status) : null,
+          allocationPeriods: parseAllocationPeriods(row.allocation_periods),
+        });
+        allocationsByEmployee.set(employeeId, list);
+      } else {
+        const cutoffDate = to || asOf;
+        let timelineTag: "past" | "upcoming" | "closed" | "inactive" = "past";
+        if (statusLower === "closed") {
+          timelineTag = "closed";
+        } else if (!isActiveRow) {
+          timelineTag = "inactive";
+        } else if (cutoffDate && start && start > cutoffDate) {
+          timelineTag = "upcoming";
+        }
+
+        const otherList = otherProjectsByEmployee.get(employeeId) ?? [];
+        otherList.push({
+          projectId: String(row.project_id),
+          projectCode: String(row.code ?? ""),
+          projectName: String(row.name ?? ""),
+          clientCompanyName: row.client_company_name ? String(row.client_company_name) : null,
+          roleInProject: row.role_in_project ? String(row.role_in_project) : null,
+          allocationPercent: Number(row.allocation_percent ?? 0),
+          startDate: start,
+          endDate: end,
+          status: row.status ? String(row.status) : null,
+          allocationPeriods: parseAllocationPeriods(row.allocation_periods),
+          timelineTag,
+        });
+        otherProjectsByEmployee.set(employeeId, otherList);
+      }
     }
   }
 
@@ -478,6 +515,13 @@ export async function buildAllocationReport(
         a.projectCode.localeCompare(b.projectCode)
     );
 
+    const otherProjects = (otherProjectsByEmployee.get(employeeId) ?? []).sort(
+      (a, b) =>
+        (b.endDate || b.startDate || "").localeCompare(a.endDate || a.startDate || "") ||
+        (b.startDate || "").localeCompare(a.startDate || "") ||
+        a.projectCode.localeCompare(b.projectCode)
+    );
+
     const totalPercent = projects.reduce((sum, p) => sum + p.allocationPercent, 0);
 
     return {
@@ -489,6 +533,7 @@ export async function buildAllocationReport(
       location: e.office_location ? String(e.office_location) : null,
       grade: e.job_level ? String(e.job_level) : null,
       projects,
+      otherProjects,
       totalPercent,
       state: stateFor(totalPercent, projects.length),
     };

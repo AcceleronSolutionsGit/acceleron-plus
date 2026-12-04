@@ -12,6 +12,16 @@ type Granularity = "daily" | "weekly" | "monthly" | "custom" | "all";
 type StateFilter = "all" | "over" | "full" | "under" | "bench";
 type SortKey = "employeeId" | "fullName" | "department" | "totalPercent";
 
+const TIMELINE_TAG_META: Record<
+  "past" | "upcoming" | "closed" | "inactive",
+  { label: string; className: string }
+> = {
+  past: { label: "Past", className: "bg-neutral-100 text-neutral-600 border-neutral-200" },
+  upcoming: { label: "Upcoming", className: "bg-blue-50 text-blue-700 border-blue-200" },
+  closed: { label: "Closed", className: "bg-slate-100 text-slate-600 border-slate-200" },
+  inactive: { label: "Inactive", className: "bg-amber-50 text-amber-700 border-amber-200" },
+};
+
 const STATE_BADGE: Record<
   AllocationState,
   { label: string; badge: "neutral" | "info" | "success" | "warning" | "critical" }
@@ -521,6 +531,11 @@ export function AllocationReportClient({ isAdmin = false }: { isAdmin?: boolean 
                         <td className="py-3 px-4 text-navy-600">{row.department || "—"}</td>
                         <td className="py-3 px-4 text-right font-semibold tabular-nums text-navy-800">
                           {row.projects.length}
+                          {(row.otherProjects?.length ?? 0) > 0 && (
+                            <span className="ml-1 text-[10px] font-normal text-navy-400">
+                              (+{row.otherProjects!.length} other)
+                            </span>
+                          )}
                         </td>
                         <td className="py-3 px-4 text-right font-bold tabular-nums">
                           <span
@@ -543,39 +558,103 @@ export function AllocationReportClient({ isAdmin = false }: { isAdmin?: boolean 
                       </tr>
                       {isOpen && (
                         <tr className="bg-neutral-50/60">
-                          <td colSpan={6} className="px-6 py-3">
-                            {row.projects.length === 0 ? (
-                              <p className="text-xs text-navy-400 italic">No active project allocations in this period.</p>
-                            ) : (
-                              <div className="space-y-1.5">
-                                {row.projects.map((p) => (
-                                  <div
-                                    key={p.projectId}
-                                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white border border-navy-900/8 px-3 py-2 text-xs"
-                                  >
-                                    <div className="flex items-center gap-2 min-w-0">
-                                      <Link
-                                        href={`/pmt/${p.projectCode || p.projectId}`}
-                                        onClick={(e) => e.stopPropagation()}
-                                        className="font-mono font-bold text-blue-700 hover:underline shrink-0"
+                          <td colSpan={6} className="px-6 py-3 space-y-3">
+                            <div>
+                              {(row.otherProjects?.length ?? 0) > 0 && (
+                                <div className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-navy-500">
+                                  Current Allocation ({row.projects.length})
+                                </div>
+                              )}
+                              {row.projects.length === 0 ? (
+                                <p className="text-xs text-navy-400 italic">No active project allocations in this period.</p>
+                              ) : (
+                                <div className="space-y-1.5">
+                                  {row.projects.map((p, idx) => (
+                                    <div
+                                      key={`${p.projectId}-${idx}`}
+                                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white border border-navy-900/8 px-3 py-2 text-xs"
+                                    >
+                                      <div className="flex items-center gap-2 min-w-0">
+                                        <Link
+                                          href={`/pmt/${p.projectCode || p.projectId}`}
+                                          onClick={(e) => e.stopPropagation()}
+                                          className="font-mono font-bold text-blue-700 hover:underline shrink-0"
+                                        >
+                                          {p.projectCode}
+                                        </Link>
+                                        <span className="font-semibold text-navy-900 truncate">{p.projectName}</span>
+                                        {p.roleInProject && (
+                                          <span className="text-[11px] text-navy-500">· {p.roleInProject}</span>
+                                        )}
+                                      </div>
+                                      <div className="flex items-center gap-3 shrink-0 tabular-nums">
+                                        <span className="text-[11px] text-navy-500">
+                                          {p.startDate || "—"} → {p.endDate || "—"}
+                                        </span>
+                                        <span className="font-bold text-navy-900 bg-navy-50 px-2 py-0.5 rounded-full">
+                                          {p.allocationPercent}%
+                                        </span>
+                                      </div>
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+
+                            {row.otherProjects && row.otherProjects.length > 0 && (
+                              <div className="pt-2 border-t border-navy-900/8">
+                                <div className="mb-1.5 flex items-center justify-between gap-2">
+                                  <span className="text-[10px] font-bold uppercase tracking-wider text-navy-500">
+                                    Other Projects — Timeline ({row.otherProjects.length})
+                                  </span>
+                                  <span className="text-[10px] text-navy-400">
+                                    Not included in current allocation %
+                                  </span>
+                                </div>
+                                <div className="space-y-1.5">
+                                  {row.otherProjects.map((p, idx) => {
+                                    const tag = TIMELINE_TAG_META[p.timelineTag ?? "past"];
+                                    return (
+                                      <div
+                                        key={`other-${p.projectId}-${p.startDate ?? ""}-${p.endDate ?? ""}-${idx}`}
+                                        className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white/70 border border-navy-900/8 px-3 py-2 text-xs text-navy-600"
                                       >
-                                        {p.projectCode}
-                                      </Link>
-                                      <span className="font-semibold text-navy-900 truncate">{p.projectName}</span>
-                                      {p.roleInProject && (
-                                        <span className="text-[11px] text-navy-500">· {p.roleInProject}</span>
-                                      )}
-                                    </div>
-                                    <div className="flex items-center gap-3 shrink-0 tabular-nums">
-                                      <span className="text-[11px] text-navy-500">
-                                        {p.startDate || "—"} → {p.endDate || "—"}
-                                      </span>
-                                      <span className="font-bold text-navy-900 bg-navy-50 px-2 py-0.5 rounded-full">
-                                        {p.allocationPercent}%
-                                      </span>
-                                    </div>
-                                  </div>
-                                ))}
+                                        <div className="flex items-center gap-2 min-w-0">
+                                          <Link
+                                            href={`/pmt/${p.projectCode || p.projectId}`}
+                                            onClick={(e) => e.stopPropagation()}
+                                            className="font-mono font-bold text-navy-700 hover:text-blue-700 hover:underline shrink-0"
+                                          >
+                                            {p.projectCode}
+                                          </Link>
+                                          <span className="font-medium text-navy-800 truncate">{p.projectName}</span>
+                                          {p.roleInProject && (
+                                            <span className="text-[11px] text-navy-400">· {p.roleInProject}</span>
+                                          )}
+                                          <span
+                                            className={cn(
+                                              "text-[10px] font-semibold px-1.5 py-0.5 rounded border shrink-0",
+                                              tag.className
+                                            )}
+                                          >
+                                            {tag.label}
+                                          </span>
+                                        </div>
+                                        <div className="flex items-center gap-3 shrink-0 tabular-nums">
+                                          <span className="text-[11px] text-navy-500">
+                                            {p.startDate || "—"} → {p.endDate || "—"}
+                                          </span>
+                                          <span
+                                            className="font-semibold text-neutral-600 bg-neutral-100 px-2 py-0.5 rounded-full"
+                                            title="Historical/non-current allocation (excluded from current %)"
+                                          >
+                                            {p.allocationPercent}%
+                                          </span>
+                                        </div>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
                               </div>
                             )}
                           </td>
