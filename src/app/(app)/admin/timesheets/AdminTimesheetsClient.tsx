@@ -259,7 +259,8 @@ export function AdminTimesheetsClient() {
   // Filters
   const [statusFilter, setStatusFilter] = useState<"submitted" | "approved" | "rejected" | "all">("submitted");
   const [projectFilter, setProjectFilter] = useState(initialProject);
-  const [weekFilter, setWeekFilter] = useState("");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
   const [searchText, setSearchText] = useState("");
 
   // Accordion expansion (individuals & optional project daily rows)
@@ -286,6 +287,7 @@ export function AdminTimesheetsClient() {
   const [showExportModal, setShowExportModal] = useState(false);
   const [exportFormat, setExportFormat] = useState<"xlsx" | "csv">("xlsx");
   const [exportRange, setExportRange] = useState<"current" | "month" | "last_month" | "all" | "custom">("current");
+  const [exportProject, setExportProject] = useState(initialProject);
   const [exportCustomFrom, setExportCustomFrom] = useState("");
   const [exportCustomTo, setExportCustomTo] = useState("");
 
@@ -295,7 +297,8 @@ export function AdminTimesheetsClient() {
     try {
       const params = new URLSearchParams({ status: statusFilter });
       if (projectFilter) params.set("project", projectFilter);
-      if (weekFilter) params.set("week", weekFilter);
+      if (dateFrom) params.set("from", dateFrom);
+      if (dateTo) params.set("to", dateTo);
       if (viewScope === "pm") params.set("scope", "pm");
 
       const res = await fetch(`/api/pmt/timesheets?${params.toString()}`);
@@ -322,7 +325,7 @@ export function AdminTimesheetsClient() {
     } finally {
       setLoading(false);
     }
-  }, [statusFilter, projectFilter, weekFilter, viewScope]);
+  }, [statusFilter, projectFilter, dateFrom, dateTo, viewScope]);
 
   // ── Load Missing Timesheets ────────────────────────────────────
   const loadMissing = useCallback(async () => {
@@ -572,14 +575,20 @@ export function AdminTimesheetsClient() {
   };
 
   // ── Export ─────────────────────────────────────────────────────
-  const triggerExport = async (fmt: "xlsx" | "csv" = exportFormat, range: string = exportRange) => {
+  const triggerExport = async (
+    fmt: "xlsx" | "csv" = exportFormat,
+    range: string = exportRange,
+    projOverride?: string
+  ) => {
     setExporting(true);
     setError("");
     try {
       const params = new URLSearchParams();
       params.set("format", fmt);
       if (statusFilter && statusFilter !== "all") params.set("status", statusFilter);
-      if (projectFilter) params.set("project", projectFilter);
+      const effectiveProject = projOverride !== undefined ? projOverride : projectFilter;
+      if (effectiveProject) params.set("project", effectiveProject);
+      if (viewScope === "pm") params.set("scope", "pm");
 
       const now = new Date();
       if (range === "month") {
@@ -591,10 +600,9 @@ export function AdminTimesheetsClient() {
       } else if (range === "custom") {
         if (exportCustomFrom) params.set("from", exportCustomFrom);
         if (exportCustomTo) params.set("to", exportCustomTo);
-      } else if (range === "current" && weekFilter) {
-        const mon = getMondayOf(weekFilter);
-        params.set("from", mon);
-        params.set("to", shiftDays(mon, 6));
+      } else if (range === "current") {
+        if (dateFrom) params.set("from", dateFrom);
+        if (dateTo) params.set("to", dateTo);
       }
 
       const res = await fetch(`/api/admin/timesheets?${params.toString()}`);
@@ -700,9 +708,12 @@ export function AdminTimesheetsClient() {
           </Button>
           <Button
             variant="secondary"
-            onClick={() => setShowExportModal(true)}
+            onClick={() => {
+              setExportProject(projectFilter);
+              setShowExportModal(true);
+            }}
             id="advanced-export-btn"
-            title="Advanced Export options (CSV, date ranges)"
+            title="Advanced Export options (CSV, date ranges, project)"
           >
             <svg className="w-4 h-4 mr-1" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.75">
               <path d="M4 6h12M6 10h8M8 14h4" strokeLinecap="round" />
@@ -914,34 +925,65 @@ export function AdminTimesheetsClient() {
               </div>
 
               {/* Project filter */}
-              <select
-                value={projectFilter}
-                onChange={(e) => setProjectFilter(e.target.value)}
-                className="h-9 rounded-lg border border-navy-900/14 bg-surface px-2.5 text-xs text-navy-700 shadow-xs focus:border-navy-700 focus:outline-none max-w-[240px]"
-              >
-                <option value="">All projects</option>
-                {allProjectOptions.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.code} — {p.name}
-                  </option>
-                ))}
-              </select>
-
-              {/* Week filter */}
               <div className="flex items-center gap-1">
-                <input
-                  type="date"
-                  value={weekFilter}
-                  onChange={(e) => setWeekFilter(e.target.value)}
-                  title="Filter to week containing this date (leave empty for all weeks)"
-                  className="h-9 rounded-lg border border-navy-900/14 bg-surface px-2.5 text-xs text-navy-700 shadow-xs focus:border-navy-700 focus:outline-none"
-                />
-                {weekFilter && (
+                <select
+                  value={projectFilter}
+                  onChange={(e) => setProjectFilter(e.target.value)}
+                  aria-label="Filter by project"
+                  className="h-9 rounded-lg border border-navy-900/14 bg-surface px-2.5 text-xs text-navy-700 shadow-xs focus:border-navy-700 focus:outline-none max-w-[240px]"
+                >
+                  <option value="">All projects</option>
+                  {allProjectOptions.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.code} — {p.name}
+                    </option>
+                  ))}
+                </select>
+                {projectFilter && (
                   <button
                     type="button"
-                    onClick={() => setWeekFilter("")}
-                    className="h-9 px-2 text-xs text-navy-500 hover:text-navy-900 cursor-pointer"
-                    title="Clear week filter"
+                    onClick={() => setProjectFilter("")}
+                    className="h-9 px-1.5 text-xs text-navy-500 hover:text-navy-900 cursor-pointer"
+                    title="Clear project filter"
+                  >
+                    ✕
+                  </button>
+                )}
+              </div>
+
+              {/* Date range filter */}
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="date"
+                  value={dateFrom}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    setDateFrom(v);
+                    if (dateTo && v && dateTo < v) setDateTo(v);
+                  }}
+                  aria-label="From date"
+                  title="From date (leave empty for no start bound)"
+                  className="h-9 rounded-lg border border-navy-900/14 bg-surface px-2.5 text-xs text-navy-700 shadow-xs focus:border-navy-700 focus:outline-none"
+                />
+                <span className="text-xs text-navy-400">→</span>
+                <input
+                  type="date"
+                  value={dateTo}
+                  min={dateFrom || undefined}
+                  onChange={(e) => setDateTo(e.target.value)}
+                  aria-label="To date"
+                  title="To date (leave empty for no end bound)"
+                  className="h-9 rounded-lg border border-navy-900/14 bg-surface px-2.5 text-xs text-navy-700 shadow-xs focus:border-navy-700 focus:outline-none"
+                />
+                {(dateFrom || dateTo) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDateFrom("");
+                      setDateTo("");
+                    }}
+                    className="h-9 px-1.5 text-xs text-navy-500 hover:text-navy-900 cursor-pointer"
+                    title="Clear date filter"
                   >
                     ✕
                   </button>
@@ -2076,12 +2118,29 @@ export function AdminTimesheetsClient() {
                 </div>
               )}
 
-              {projectFilter && (
+              <div>
+                <label className="block text-xs font-semibold text-navy-700 mb-2">Project</label>
+                <select
+                  value={exportProject}
+                  onChange={(e) => setExportProject(e.target.value)}
+                  className="w-full h-10 px-3 rounded-xl border border-navy-900/15 bg-surface text-xs text-navy-800 focus:outline-none focus:border-navy-900"
+                >
+                  <option value="">All accessible projects</option>
+                  {allProjectOptions.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.code} — {p.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {exportFormat === "xlsx" && (
                 <p className="text-[11px] text-navy-500 bg-navy-50 px-3 py-2 rounded-lg">
-                  Filtered to project:{" "}
-                  <span className="font-medium text-navy-800">
-                    {allProjectOptions.find((p) => p.id === projectFilter)?.name || projectFilter}
-                  </span>
+                  Excel export includes <span className="font-medium text-navy-800">Timesheets</span>,{" "}
+                  <span className="font-medium text-navy-800">By Project</span>,{" "}
+                  <span className="font-medium text-navy-800">My Allocated Projects</span> (your role, allocation %, dates &amp; logged hours),{" "}
+                  <span className="font-medium text-navy-800">By Employee</span>, and{" "}
+                  <span className="font-medium text-navy-800">Summary</span>.
                 </p>
               )}
             </div>
@@ -2095,7 +2154,7 @@ export function AdminTimesheetsClient() {
               >
                 Cancel
               </button>
-              <Button onClick={() => triggerExport(exportFormat, exportRange)} loading={exporting}>
+              <Button onClick={() => triggerExport(exportFormat, exportRange, exportProject)} loading={exporting}>
                 Download {exportFormat.toUpperCase()}
               </Button>
             </div>

@@ -11,7 +11,7 @@
 
 import { NextResponse } from "next/server";
 import { identityDb, projectDb } from "@/lib/db";
-import { requireSession, projectsStrictlyManagedBy } from "@/lib/auth";
+import { requireSession, projectsStrictlyManagedBy, projectsAllocatedTo } from "@/lib/auth";
 import { readJson, serverError } from "@/lib/route-helpers";
 import { toDateInput } from "@/lib/dates";
 import { directReportUserIds, projectManagersByProject } from "@/lib/reportees";
@@ -51,14 +51,17 @@ export async function GET(req: Request) {
     const statusFilter = url.searchParams.get("status") || "submitted";
     const projectFilter = url.searchParams.get("project") || "";
     const weekFilter = url.searchParams.get("week") || "";
+    const fromDate = url.searchParams.get("from") || "";
+    const toDate = url.searchParams.get("to") || "";
     const scope = url.searchParams.get("scope") || "all"; // "all" | "pm"
     const isPmView = scope === "pm";
     const search = (url.searchParams.get("search") || "").trim().toLowerCase();
 
     // ── Resolve reportees & strictly managed projects ──────────────
-    const [reporteeList, managedSet] = await Promise.all([
+    const [reporteeList, managedSet, allocatedSet] = await Promise.all([
       directReportUserIds(userId),
       projectsStrictlyManagedBy(userId),
+      projectsAllocatedTo(userId),
     ]);
     const reporteeSet = new Set(reporteeList);
     const managedProjectIds = Array.from(managedSet);
@@ -111,7 +114,10 @@ export async function GET(req: Request) {
       query = query.where("ts.project_id", projectFilter);
     }
 
-    if (weekFilter) {
+    if (fromDate || toDate) {
+      if (fromDate) query = query.where("ts.log_date", ">=", fromDate);
+      if (toDate) query = query.where("ts.log_date", "<=", toDate);
+    } else if (weekFilter) {
       const range = getMondayAndSunday(weekFilter);
       if (range) {
         query = query.whereBetween("ts.log_date", [range.monday, range.sunday]);
@@ -600,7 +606,10 @@ export async function GET(req: Request) {
 
     // Projects for filter dropdown (scoped to what this viewer can manage/review)
     let projectsQuery = projectDb("projects")
-      .whereNotIn("status", ["cancelled", "scrapped"])
+      .whereNull("scrapped_at")
+      .andWhere(function () {
+        this.whereNull("status").orWhereNotIn("status", ["cancelled", "scrapped"]);
+      })
       .orderBy("code")
       .select("id", "code", "name");
 
@@ -612,7 +621,7 @@ export async function GET(req: Request) {
       }
     } else if (!isAdmin) {
       const relevantProjectIds = [
-        ...new Set([...managedProjectIds, ...formattedEntries.map((e) => e.projectId)]),
+        ...new Set([...managedProjectIds, ...allocatedSet, ...formattedEntries.map((e) => e.projectId)]),
       ];
       if (relevantProjectIds.length > 0) {
         projectsQuery = projectsQuery.whereIn("id", relevantProjectIds);
