@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
+import { Combobox, type ComboboxOption } from "@/components/ui/Combobox";
 import { cn, formatHoursMinutes } from "@/lib/utils";
 
 // ═══════════════════════════════════════════════════════════════
@@ -374,6 +375,19 @@ export function AdminTimesheetsClient() {
     for (const p of missingProjects) map.set(p.id, p);
     return [...map.values()].sort((a, b) => a.code.localeCompare(b.code));
   }, [projects, missingProjects]);
+
+  const projectComboboxOptions = useMemo<ComboboxOption[]>(
+    () => [
+      { value: "", label: "All projects" },
+      ...allProjectOptions.map((p) => ({
+        value: p.id,
+        label: `${p.code} — ${p.name}`,
+        hint: p.code,
+        keywords: `${p.code} ${p.name}`,
+      })),
+    ],
+    [allProjectOptions]
+  );
 
   // Client-side search filtering (instant & snappy)
   const filteredIndividuals = useMemo(() => {
@@ -924,26 +938,23 @@ export function AdminTimesheetsClient() {
                 ))}
               </div>
 
-              {/* Project filter */}
-              <div className="flex items-center gap-1">
-                <select
+              {/* Project filter (searchable) */}
+              <div className="flex items-center gap-1 min-w-[220px] max-w-[280px]">
+                <Combobox
+                  options={projectComboboxOptions}
                   value={projectFilter}
-                  onChange={(e) => setProjectFilter(e.target.value)}
-                  aria-label="Filter by project"
-                  className="h-9 rounded-lg border border-navy-900/14 bg-surface px-2.5 text-xs text-navy-700 shadow-xs focus:border-navy-700 focus:outline-none max-w-[240px]"
-                >
-                  <option value="">All projects</option>
-                  {allProjectOptions.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.code} — {p.name}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setProjectFilter}
+                  placeholder="All projects"
+                  searchPlaceholder="Search project code or name…"
+                  searchThreshold={0}
+                  className="w-full"
+                  fieldClassName="!h-9 !py-1 text-xs"
+                />
                 {projectFilter && (
                   <button
                     type="button"
                     onClick={() => setProjectFilter("")}
-                    className="h-9 px-1.5 text-xs text-navy-500 hover:text-navy-900 cursor-pointer"
+                    className="h-9 px-1.5 text-xs text-navy-500 hover:text-navy-900 cursor-pointer shrink-0"
                     title="Clear project filter"
                   >
                     ✕
@@ -1671,19 +1682,29 @@ export function AdminTimesheetsClient() {
                 ))}
               </div>
 
-              {/* Project filter */}
-              <select
-                value={projectFilter}
-                onChange={(e) => setProjectFilter(e.target.value)}
-                className="h-9 rounded-lg border border-navy-900/14 bg-surface px-2.5 text-xs text-navy-700 shadow-xs focus:border-navy-700 focus:outline-none max-w-[230px]"
-              >
-                <option value="">All my projects</option>
-                {allProjectOptions.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.code} — {p.name}
-                  </option>
-                ))}
-              </select>
+              {/* Project filter (searchable) */}
+              <div className="flex items-center gap-1 min-w-[220px] max-w-[260px]">
+                <Combobox
+                  options={projectComboboxOptions}
+                  value={projectFilter}
+                  onChange={setProjectFilter}
+                  placeholder="All projects"
+                  searchPlaceholder="Search project code or name…"
+                  searchThreshold={0}
+                  className="w-full"
+                  fieldClassName="!h-9 !py-1 text-xs"
+                />
+                {projectFilter && (
+                  <button
+                    type="button"
+                    onClick={() => setProjectFilter("")}
+                    className="h-9 px-1.5 text-xs text-navy-500 hover:text-navy-900 cursor-pointer shrink-0"
+                    title="Clear project filter"
+                  >
+                    ✕
+                  </button>
+                )}
+              </div>
 
               {/* Search */}
               <div className="relative flex-1 min-w-[160px] max-w-[240px]">
@@ -2120,18 +2141,16 @@ export function AdminTimesheetsClient() {
 
               <div>
                 <label className="block text-xs font-semibold text-navy-700 mb-2">Project</label>
-                <select
+                <Combobox
+                  options={projectComboboxOptions}
                   value={exportProject}
-                  onChange={(e) => setExportProject(e.target.value)}
-                  className="w-full h-10 px-3 rounded-xl border border-navy-900/15 bg-surface text-xs text-navy-800 focus:outline-none focus:border-navy-900"
-                >
-                  <option value="">All accessible projects</option>
-                  {allProjectOptions.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.code} — {p.name}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setExportProject}
+                  placeholder="All accessible projects"
+                  searchPlaceholder="Search project code or name…"
+                  searchThreshold={0}
+                  className="w-full"
+                  fieldClassName="!h-10 !rounded-xl text-xs"
+                />
               </div>
 
               {exportFormat === "xlsx" && (
