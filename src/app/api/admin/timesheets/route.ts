@@ -206,7 +206,6 @@ export async function GET(req: Request) {
     // ── CSV Format ─────────────────────────────────────────────────
     if (format === "csv") {
       const headers = [
-        "Timesheet ID",
         "Employee ID",
         "Employee Name",
         "Employee Email",
@@ -241,7 +240,6 @@ export async function GET(req: Request) {
         const reviewedAt = r.reviewed_at ? new Date(String(r.reviewed_at)).toISOString() : "";
 
         const line = [
-          escapeCsv(r.id),
           escapeCsv(uInfo.employeeId),
           escapeCsv(r.user_name || uInfo.fullName),
           escapeCsv(uInfo.email),
@@ -283,7 +281,6 @@ export async function GET(req: Request) {
     const ws = wb.addWorksheet("Timesheets");
 
     ws.columns = [
-      { header: "Timesheet ID",    key: "id",          width: 36 },
       { header: "Employee ID",     key: "emp_id",      width: 14 },
       { header: "Employee Name",   key: "user_name",   width: 26 },
       { header: "Email",           key: "email",       width: 28 },
@@ -307,7 +304,7 @@ export async function GET(req: Request) {
     headerRow.alignment = { vertical: "middle", horizontal: "center" };
     headerRow.height = 24;
     ws.views = [{ state: "frozen", ySplit: 1 }];
-    ws.autoFilter = { from: "A1", to: "P1" };
+    ws.autoFilter = { from: "A1", to: "O1" };
 
     let rowIdx = 2;
     for (const r of rows) {
@@ -330,7 +327,6 @@ export async function GET(req: Request) {
         : "";
 
       const dataRow = ws.addRow({
-        id:           String(r.id),
         emp_id:       uInfo.employeeId,
         user_name:    r.user_name ? String(r.user_name) : uInfo.fullName,
         email:        uInfo.email,
