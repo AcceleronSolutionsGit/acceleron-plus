@@ -236,19 +236,19 @@ export function Combobox({
         {open && (
           <div
             className={cn(
-              "absolute z-50 w-full min-w-[220px] overflow-hidden rounded-xl",
-              "border border-navy-900/10 bg-surface shadow-lg",
+              "absolute left-0 z-50 w-full min-w-[280px] overflow-hidden rounded-xl",
+              "border border-navy-900/12 bg-surface shadow-xl",
               "animate-[modal-in_140ms_var(--ease-out-soft)_both]",
               above ? "bottom-[calc(100%+6px)] origin-bottom" : "top-[calc(100%+6px)] origin-top"
             )}
           >
             {showSearch && (
-              <div className="border-b border-navy-900/8 p-2">
+              <div className="border-b border-navy-900/8 p-2 bg-neutral-50/70">
                 <div className="relative">
                   <svg
                     aria-hidden
                     viewBox="0 0 16 16"
-                    className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-navy-300"
+                    className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-navy-400"
                     fill="none"
                     stroke="currentColor"
                     strokeWidth="1.8"
@@ -267,11 +267,24 @@ export function Combobox({
                     autoComplete="off"
                     spellCheck={false}
                     className={cn(
-                      "h-8 w-full rounded-md border border-navy-900/12 bg-surface-2 pl-8 pr-2 text-[13px]",
-                      "text-navy-900 placeholder:text-navy-300",
-                      "focus:border-navy-700 focus:bg-surface focus:outline-none"
+                      "h-8 w-full rounded-lg border border-navy-900/14 bg-white pl-8 pr-7 text-xs",
+                      "text-navy-900 placeholder:text-navy-400",
+                      "focus:border-navy-700 focus:outline-none"
                     )}
                   />
+                  {query && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setQuery("");
+                        searchRef.current?.focus();
+                      }}
+                      aria-label="Clear search"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-[11px] text-navy-400 hover:text-navy-800 cursor-pointer"
+                    >
+                      ✕
+                    </button>
+                  )}
                 </div>
               </div>
             )}

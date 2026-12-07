@@ -910,117 +910,162 @@ export function AdminTimesheetsClient() {
       {activeTab === "approvals" && (
         <div className="space-y-4">
           {/* Filter Bar */}
-          <Card>
-            <div className="px-4 py-3 flex flex-wrap items-center gap-2.5">
+          <Card padding="none" className="overflow-visible">
+            <div className="p-4 flex flex-wrap items-end gap-3">
               {/* Status pills */}
-              <div className="flex rounded-lg border border-navy-900/12 bg-surface shadow-xs overflow-hidden">
-                {(
-                  [
-                    { key: "submitted", label: "Pending" },
-                    { key: "approved", label: "Approved" },
-                    { key: "rejected", label: "Rejected" },
-                    { key: "all", label: "All" },
-                  ] as const
-                ).map((item) => (
-                  <button
-                    key={item.key}
-                    type="button"
-                    onClick={() => setStatusFilter(item.key)}
-                    className={cn(
-                      "px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer",
-                      statusFilter === item.key
-                        ? "bg-navy-900 text-white"
-                        : "text-navy-600 hover:bg-navy-900/5"
-                    )}
-                  >
-                    {item.label}
-                  </button>
-                ))}
+              <div className="space-y-1">
+                <span className="block text-[10px] font-semibold uppercase tracking-wider text-navy-400">
+                  Status
+                </span>
+                <div className="inline-flex h-9 rounded-lg border border-navy-900/12 bg-neutral-50/80 p-0.5 shadow-2xs">
+                  {(
+                    [
+                      { key: "submitted", label: "Pending" },
+                      { key: "approved", label: "Approved" },
+                      { key: "rejected", label: "Rejected" },
+                      { key: "all", label: "All" },
+                    ] as const
+                  ).map((item) => (
+                    <button
+                      key={item.key}
+                      type="button"
+                      onClick={() => setStatusFilter(item.key)}
+                      className={cn(
+                        "px-3 rounded-md text-xs font-semibold transition-all cursor-pointer",
+                        statusFilter === item.key
+                          ? "bg-navy-900 text-white shadow-2xs"
+                          : "text-navy-600 hover:text-navy-900"
+                      )}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
               </div>
 
               {/* Project filter (searchable) */}
-              <div className="flex items-center gap-1 min-w-[220px] max-w-[280px]">
-                <Combobox
-                  options={projectComboboxOptions}
-                  value={projectFilter}
-                  onChange={setProjectFilter}
-                  placeholder="All projects"
-                  searchPlaceholder="Search project code or name…"
-                  searchThreshold={0}
-                  className="w-full"
-                  fieldClassName="!h-9 !py-1 text-xs"
-                />
-                {projectFilter && (
-                  <button
-                    type="button"
-                    onClick={() => setProjectFilter("")}
-                    className="h-9 px-1.5 text-xs text-navy-500 hover:text-navy-900 cursor-pointer shrink-0"
-                    title="Clear project filter"
-                  >
-                    ✕
-                  </button>
-                )}
+              <div className="space-y-1 min-w-[230px] flex-1 max-w-[300px]">
+                <span className="block text-[10px] font-semibold uppercase tracking-wider text-navy-400">
+                  Project
+                </span>
+                <div className="flex items-center gap-1">
+                  <Combobox
+                    options={projectComboboxOptions}
+                    value={projectFilter}
+                    onChange={setProjectFilter}
+                    placeholder="All projects"
+                    searchPlaceholder="Search project code or name…"
+                    searchThreshold={0}
+                    fieldClassName="w-full"
+                    className="h-9 text-xs"
+                  />
+                  {projectFilter && (
+                    <button
+                      type="button"
+                      onClick={() => setProjectFilter("")}
+                      className="h-9 px-2 rounded-lg border border-navy-900/12 bg-neutral-50 text-xs text-navy-500 hover:bg-neutral-100 hover:text-navy-900 cursor-pointer shrink-0"
+                      title="Clear project filter"
+                    >
+                      ✕
+                    </button>
+                  )}
+                </div>
               </div>
 
               {/* Date range filter */}
-              <div className="flex items-center gap-1.5">
-                <input
-                  type="date"
-                  value={dateFrom}
-                  onChange={(e) => {
-                    const v = e.target.value;
-                    setDateFrom(v);
-                    if (dateTo && v && dateTo < v) setDateTo(v);
-                  }}
-                  aria-label="From date"
-                  title="From date (leave empty for no start bound)"
-                  className="h-9 rounded-lg border border-navy-900/14 bg-surface px-2.5 text-xs text-navy-700 shadow-xs focus:border-navy-700 focus:outline-none"
-                />
-                <span className="text-xs text-navy-400">→</span>
-                <input
-                  type="date"
-                  value={dateTo}
-                  min={dateFrom || undefined}
-                  onChange={(e) => setDateTo(e.target.value)}
-                  aria-label="To date"
-                  title="To date (leave empty for no end bound)"
-                  className="h-9 rounded-lg border border-navy-900/14 bg-surface px-2.5 text-xs text-navy-700 shadow-xs focus:border-navy-700 focus:outline-none"
-                />
-                {(dateFrom || dateTo) && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setDateFrom("");
-                      setDateTo("");
+              <div className="space-y-1">
+                <span className="block text-[10px] font-semibold uppercase tracking-wider text-navy-400">
+                  Date Range
+                </span>
+                <div className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-navy-900/14 bg-surface px-2.5 shadow-xs">
+                  <input
+                    type="date"
+                    value={dateFrom}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      setDateFrom(v);
+                      if (dateTo && v && dateTo < v) setDateTo(v);
                     }}
-                    className="h-9 px-1.5 text-xs text-navy-500 hover:text-navy-900 cursor-pointer"
-                    title="Clear date filter"
-                  >
-                    ✕
-                  </button>
-                )}
+                    aria-label="From date"
+                    title="From date"
+                    className="h-7 bg-transparent text-xs text-navy-800 focus:outline-none"
+                  />
+                  <span className="text-xs text-navy-400 select-none">→</span>
+                  <input
+                    type="date"
+                    value={dateTo}
+                    min={dateFrom || undefined}
+                    onChange={(e) => setDateTo(e.target.value)}
+                    aria-label="To date"
+                    title="To date"
+                    className="h-7 bg-transparent text-xs text-navy-800 focus:outline-none"
+                  />
+                  {(dateFrom || dateTo) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDateFrom("");
+                        setDateTo("");
+                      }}
+                      className="ml-0.5 text-xs text-navy-400 hover:text-navy-900 cursor-pointer"
+                      title="Clear date filter"
+                    >
+                      ✕
+                    </button>
+                  )}
+                </div>
               </div>
 
               {/* Search */}
-              <div className="relative flex-1 min-w-[180px] max-w-[280px]">
-                <input
-                  type="text"
-                  value={searchText}
-                  onChange={(e) => setSearchText(e.target.value)}
-                  placeholder="Search person, ID, or project…"
-                  className="w-full h-9 rounded-lg border border-navy-900/14 bg-surface pl-8 pr-3 text-xs text-navy-800 placeholder:text-navy-400 focus:border-navy-700 focus:outline-none"
-                />
-                <svg
-                  className="w-3.5 h-3.5 text-navy-400 absolute left-2.5 top-1/2 -translate-y-1/2"
-                  viewBox="0 0 20 20"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                >
-                  <circle cx="9" cy="9" r="6" />
-                  <path d="M14 14l4 4" strokeLinecap="round" />
-                </svg>
+              <div className="space-y-1 flex-1 min-w-[200px] max-w-[260px]">
+                <span className="block text-[10px] font-semibold uppercase tracking-wider text-navy-400">
+                  Search
+                </span>
+                <div className="relative">
+                  <input
+                    type="text"
+                    value={searchText}
+                    onChange={(e) => setSearchText(e.target.value)}
+                    placeholder="Person, ID, or project…"
+                    className="w-full h-9 rounded-lg border border-navy-900/14 bg-surface pl-8 pr-7 text-xs text-navy-800 placeholder:text-navy-400 shadow-xs focus:border-navy-700 focus:outline-none"
+                  />
+                  <svg
+                    className="w-3.5 h-3.5 text-navy-400 absolute left-2.5 top-1/2 -translate-y-1/2"
+                    viewBox="0 0 20 20"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                  >
+                    <circle cx="9" cy="9" r="6" />
+                    <path d="M14 14l4 4" strokeLinecap="round" />
+                  </svg>
+                  {searchText && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchText("")}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-[11px] text-navy-400 hover:text-navy-900 cursor-pointer"
+                      title="Clear search"
+                    >
+                      ✕
+                    </button>
+                  )}
+                </div>
               </div>
+
+              {(projectFilter || dateFrom || dateTo || searchText) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProjectFilter("");
+                    setDateFrom("");
+                    setDateTo("");
+                    setSearchText("");
+                  }}
+                  className="h-9 px-3 rounded-lg text-xs font-semibold text-navy-600 hover:text-navy-900 hover:bg-navy-50 transition-colors cursor-pointer"
+                >
+                  Reset
+                </button>
+              )}
 
               <div className="flex items-center gap-2 ml-auto">
                 {filteredIndividuals.length > 0 && (
@@ -1622,8 +1667,8 @@ export function AdminTimesheetsClient() {
       {activeTab === "missing" && (
         <div className="space-y-4">
           {/* Week & Filter Bar */}
-          <Card>
-            <div className="px-4 py-3 flex flex-wrap items-center gap-3">
+          <Card padding="none" className="overflow-visible">
+            <div className="p-4 flex flex-wrap items-center gap-3">
               {/* Week Navigation */}
               <div className="flex items-center rounded-lg border border-navy-900/14 bg-surface shadow-xs overflow-hidden">
                 <button
@@ -1683,7 +1728,7 @@ export function AdminTimesheetsClient() {
               </div>
 
               {/* Project filter (searchable) */}
-              <div className="flex items-center gap-1 min-w-[220px] max-w-[260px]">
+              <div className="flex items-center gap-1 min-w-[220px] max-w-[280px]">
                 <Combobox
                   options={projectComboboxOptions}
                   value={projectFilter}
@@ -1691,14 +1736,14 @@ export function AdminTimesheetsClient() {
                   placeholder="All projects"
                   searchPlaceholder="Search project code or name…"
                   searchThreshold={0}
-                  className="w-full"
-                  fieldClassName="!h-9 !py-1 text-xs"
+                  fieldClassName="w-full"
+                  className="h-9 text-xs"
                 />
                 {projectFilter && (
                   <button
                     type="button"
                     onClick={() => setProjectFilter("")}
-                    className="h-9 px-1.5 text-xs text-navy-500 hover:text-navy-900 cursor-pointer shrink-0"
+                    className="h-9 px-2 rounded-lg border border-navy-900/12 bg-neutral-50 text-xs text-navy-500 hover:bg-neutral-100 hover:text-navy-900 cursor-pointer shrink-0"
                     title="Clear project filter"
                   >
                     ✕
@@ -2048,8 +2093,8 @@ export function AdminTimesheetsClient() {
       {/* ── Export Options Modal ─────────────────────────────────── */}
       {showExportModal && (
         <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-xl border border-navy-900/10 max-w-md w-full overflow-hidden">
-            <div className="px-6 py-4 border-b border-neutral-100 flex items-center justify-between">
+          <div className="bg-white rounded-2xl shadow-xl border border-navy-900/10 max-w-md w-full overflow-visible">
+            <div className="px-6 py-4 border-b border-neutral-100 rounded-t-2xl flex items-center justify-between">
               <div>
                 <h2 className="text-base font-semibold text-navy-900">Export Timesheets</h2>
                 <p className="text-xs text-navy-500 mt-0.5">Download company or team timesheet records</p>
@@ -2148,8 +2193,8 @@ export function AdminTimesheetsClient() {
                   placeholder="All accessible projects"
                   searchPlaceholder="Search project code or name…"
                   searchThreshold={0}
-                  className="w-full"
-                  fieldClassName="!h-10 !rounded-xl text-xs"
+                  fieldClassName="w-full"
+                  className="h-10 rounded-xl text-xs"
                 />
               </div>
 
@@ -2164,7 +2209,7 @@ export function AdminTimesheetsClient() {
               )}
             </div>
 
-            <div className="px-6 py-4 border-t border-neutral-100 flex justify-end gap-2.5 bg-neutral-50/50">
+            <div className="px-6 py-4 border-t border-neutral-100 rounded-b-2xl flex justify-end gap-2.5 bg-neutral-50/50">
               <button
                 type="button"
                 onClick={() => setShowExportModal(false)}
