@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Card } from "@/components/ui/Card";
@@ -208,6 +209,105 @@ function initials(name: string): string {
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 }
 
+function PaginationBar({
+  page,
+  pageSize,
+  total,
+  onPageChange,
+  onPageSizeChange,
+}: {
+  page: number;
+  pageSize: number;
+  total: number;
+  onPageChange: (p: number) => void;
+  onPageSizeChange: (s: number) => void;
+}) {
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const start = total === 0 ? 0 : (safePage - 1) * pageSize + 1;
+  const end = Math.min(total, safePage * pageSize);
+
+  const pageNumbers: (number | "…")[] = [];
+  if (totalPages <= 7) {
+    for (let i = 1; i <= totalPages; i++) pageNumbers.push(i);
+  } else {
+    pageNumbers.push(1);
+    if (safePage > 3) pageNumbers.push("…");
+    for (let i = Math.max(2, safePage - 1); i <= Math.min(totalPages - 1, safePage + 1); i++) {
+      pageNumbers.push(i);
+    }
+    if (safePage < totalPages - 2) pageNumbers.push("…");
+    pageNumbers.push(totalPages);
+  }
+
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-t border-neutral-100 bg-neutral-50/50 text-xs text-navy-600">
+      <div className="flex items-center gap-3">
+        <span>
+          Showing <strong className="text-navy-900">{start}–{end}</strong> of{" "}
+          <strong className="text-navy-900">{total}</strong>
+        </span>
+        <label className="inline-flex items-center gap-1.5 text-navy-500">
+          <span>Per page:</span>
+          <select
+            value={pageSize}
+            onChange={(e) => onPageSizeChange(Number(e.target.value))}
+            className="h-7 rounded-md border border-navy-900/14 bg-white px-2 text-xs text-navy-800 focus:border-navy-700 focus:outline-none cursor-pointer"
+          >
+            {[10, 15, 25, 50].map((n) => (
+              <option key={n} value={n}>
+                {n}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+
+      {totalPages > 1 && (
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            disabled={safePage <= 1}
+            onClick={() => onPageChange(safePage - 1)}
+            className="h-7 px-2.5 rounded-md border border-navy-900/12 bg-white text-xs font-medium text-navy-700 hover:bg-navy-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+          >
+            ← Prev
+          </button>
+          {pageNumbers.map((n, idx) =>
+            n === "…" ? (
+              <span key={`e-${idx}`} className="px-1.5 text-navy-400">
+                …
+              </span>
+            ) : (
+              <button
+                key={n}
+                type="button"
+                onClick={() => onPageChange(n)}
+                className={cn(
+                  "h-7 min-w-[28px] px-2 rounded-md text-xs font-semibold transition-colors cursor-pointer",
+                  n === safePage
+                    ? "bg-navy-900 text-white"
+                    : "border border-navy-900/12 bg-white text-navy-700 hover:bg-navy-50"
+                )}
+              >
+                {n}
+              </button>
+            )
+          )}
+          <button
+            type="button"
+            disabled={safePage >= totalPages}
+            onClick={() => onPageChange(safePage + 1)}
+            className="h-7 px-2.5 rounded-md border border-navy-900/12 bg-white text-xs font-medium text-navy-700 hover:bg-navy-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+          >
+            Next →
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function AdminTimesheetsClient() {
   const searchParams = useSearchParams();
   const initialTab = searchParams.get("tab") === "missing" ? "missing" : "approvals";
@@ -263,6 +363,12 @@ export function AdminTimesheetsClient() {
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [searchText, setSearchText] = useState("");
+
+  // Pagination
+  const [approvalsPage, setApprovalsPage] = useState(1);
+  const [approvalsPageSize, setApprovalsPageSize] = useState(15);
+  const [missingPage, setMissingPage] = useState(1);
+  const [missingPageSize, setMissingPageSize] = useState(15);
 
   // Accordion expansion (individuals & optional project daily rows)
   const [expandedUsers, setExpandedUsers] = useState<Set<string>>(new Set());
@@ -416,6 +522,25 @@ export function AdminTimesheetsClient() {
       );
     });
   }, [missingIndividuals, missingStatusFilter, searchText]);
+
+  // Reset pagination when filters change
+  useEffect(() => {
+    setApprovalsPage(1);
+  }, [statusFilter, projectFilter, dateFrom, dateTo, searchText, viewScope, approvalsPageSize]);
+
+  useEffect(() => {
+    setMissingPage(1);
+  }, [missingWeekAnchor, missingStatusFilter, projectFilter, searchText, viewScope, missingPageSize]);
+
+  const pagedIndividuals = useMemo(() => {
+    const start = (approvalsPage - 1) * approvalsPageSize;
+    return filteredIndividuals.slice(start, start + approvalsPageSize);
+  }, [filteredIndividuals, approvalsPage, approvalsPageSize]);
+
+  const pagedMissing = useMemo(() => {
+    const start = (missingPage - 1) * missingPageSize;
+    return filteredMissing.slice(start, start + missingPageSize);
+  }, [filteredMissing, missingPage, missingPageSize]);
 
   // Selection helpers
   const allPendingIds = useMemo(
@@ -1162,7 +1287,7 @@ export function AdminTimesheetsClient() {
 
                 {/* Individual One-Liner Rows */}
                 <div className="divide-y divide-neutral-100">
-                  {filteredIndividuals.map((ind) => {
+                  {pagedIndividuals.map((ind) => {
                     const isExpanded = expandedUsers.has(ind.userId);
                     const hasPending = ind.pendingEntryIds.length > 0;
                     const indAllSelected =
@@ -1655,6 +1780,13 @@ export function AdminTimesheetsClient() {
                     );
                   })}
                 </div>
+                <PaginationBar
+                  page={approvalsPage}
+                  pageSize={approvalsPageSize}
+                  total={filteredIndividuals.length}
+                  onPageChange={setApprovalsPage}
+                  onPageSizeChange={setApprovalsPageSize}
+                />
               </div>
             )}
           </Card>
@@ -1841,7 +1973,7 @@ export function AdminTimesheetsClient() {
                 </div>
 
                 <div className="divide-y divide-neutral-100">
-                  {filteredMissing.map((m) => {
+                  {pagedMissing.map((m) => {
                     const isOpen = expandedMissingUsers.has(m.userId);
                     const wasReminded = remindedUsers.has(m.userId);
 
@@ -2037,6 +2169,13 @@ export function AdminTimesheetsClient() {
                     );
                   })}
                 </div>
+                <PaginationBar
+                  page={missingPage}
+                  pageSize={missingPageSize}
+                  total={filteredMissing.length}
+                  onPageChange={setMissingPage}
+                  onPageSizeChange={setMissingPageSize}
+                />
               </div>
             )}
           </Card>
@@ -2044,9 +2183,20 @@ export function AdminTimesheetsClient() {
       )}
 
       {/* ── Reject Modal ──────────────────────────────────────────── */}
-      {showRejectModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-navy-900/40 backdrop-blur-xs">
-          <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl border border-neutral-200 overflow-hidden">
+      {showRejectModal &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-navy-900/45 backdrop-blur-xs overflow-y-auto"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) {
+                setShowRejectModal(false);
+                setRejectReason("");
+                setRejectTargetIds([]);
+              }
+            }}
+          >
+            <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl border border-neutral-200 overflow-hidden my-auto">
             <div className="px-6 py-4 border-b border-neutral-100 bg-neutral-50/60">
               <h2 className="text-sm font-semibold text-navy-900">
                 Reject Timesheet — {rejectContextLabel || `${rejectTargetIds.length} entries`}
@@ -2087,13 +2237,23 @@ export function AdminTimesheetsClient() {
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* ── Export Options Modal ─────────────────────────────────── */}
-      {showExportModal && (
-        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-xl border border-navy-900/10 max-w-md w-full overflow-visible">
+      {showExportModal &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[100] bg-black/45 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
+            onClick={(e) => {
+              if (e.target === e.currentTarget && !exporting) {
+                setShowExportModal(false);
+              }
+            }}
+          >
+            <div className="bg-white rounded-2xl shadow-2xl border border-navy-900/10 max-w-md w-full overflow-visible my-auto">
             <div className="px-6 py-4 border-b border-neutral-100 rounded-t-2xl flex items-center justify-between">
               <div>
                 <h2 className="text-base font-semibold text-navy-900">Export Timesheets</h2>
@@ -2223,7 +2383,8 @@ export function AdminTimesheetsClient() {
               </Button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );
