@@ -24,22 +24,24 @@ export function ExportMenu({
     return () => document.removeEventListener("mousedown", onClick);
   }, [open]);
 
-  const download = (query: string, label: string) => {
+  const download = (urlPath: string, label: string) => {
     setBusy(label);
     setOpen(false);
     // A plain navigation lets the browser handle Content-Disposition,
     // so the file lands in Downloads with the name the server chose.
-    window.location.href = withBase(`/api/pmt/projects/${projectId}/export?${query}`);
+    window.location.href = withBase(urlPath);
     setTimeout(() => setBusy(""), 2500);
   };
 
-  const options: { label: string; hint: string; query: string }[] = [
-    { label: "Excel workbook", hint: "Every table, formatted, one sheet each", query: "format=xlsx" },
-    { label: "PDF", hint: "Cover page, Gantt chart and the plan tables", query: "format=pdf" },
-    { label: "PowerPoint", hint: "Status deck: health, schedule, milestones, risks", query: "format=pptx" },
-    { label: "CSV — work breakdown", hint: "Just the WBS", query: "format=csv&table=wbs" },
-    { label: "CSV — milestones", hint: "Just the milestones", query: "format=csv&table=milestones" },
-    { label: "CSV — risks", hint: "Just the risks", query: "format=csv&table=risks" },
+  const options: { label: string; hint: string; url: string }[] = [
+    { label: "Excel workbook", hint: "Every table, formatted, one sheet each", url: `/api/pmt/projects/${projectId}/export?format=xlsx` },
+    { label: "PDF", hint: "Cover page, Gantt chart and the plan tables", url: `/api/pmt/projects/${projectId}/export?format=pdf` },
+    { label: "PowerPoint", hint: "Status deck: health, schedule, milestones, risks", url: `/api/pmt/projects/${projectId}/export?format=pptx` },
+    { label: "Excel — Timesheets", hint: "Project timesheet entries, summaries & allocated project details", url: `/api/admin/timesheets?project=${projectId}&format=xlsx` },
+    { label: "CSV — Timesheets", hint: "Raw project timesheet entries as CSV", url: `/api/admin/timesheets?project=${projectId}&format=csv` },
+    { label: "CSV — work breakdown", hint: "Just the WBS", url: `/api/pmt/projects/${projectId}/export?format=csv&table=wbs` },
+    { label: "CSV — milestones", hint: "Just the milestones", url: `/api/pmt/projects/${projectId}/export?format=csv&table=milestones` },
+    { label: "CSV — risks", hint: "Just the risks", url: `/api/pmt/projects/${projectId}/export?format=csv&table=risks` },
   ];
 
   return (
@@ -58,8 +60,8 @@ export function ExportMenu({
         <div className="absolute right-0 mt-1 w-[320px] bg-white rounded-xl shadow-lg border border-neutral-50 py-1.5 z-50">
           {options.map((option) => (
             <button
-              key={option.query}
-              onClick={() => download(option.query, option.label)}
+              key={option.url}
+              onClick={() => download(option.url, option.label)}
               className="w-full text-left px-4 py-2.5 hover:bg-neutral-50 transition-colors cursor-pointer"
             >
               <p className="text-sm text-navy-900">{option.label}</p>

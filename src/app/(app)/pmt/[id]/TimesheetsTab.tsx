@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useMemo } from "react";
 import Link from "next/link";
 import { formatDate, formatHoursMinutes } from "@/lib/utils";
 import type { AppRole } from "@/lib/types";
@@ -17,6 +17,12 @@ export function TimesheetsTab({ projectId, userRole }: { projectId: string; user
   const [missingMembers, setMissingMembers] = useState<MissingMember[]>([]);
   const [missingWeek, setMissingWeek] = useState<{ start: string; end: string } | null>(null);
   const [loading, setLoading] = useState(true);
+  const [statusFilter, setStatusFilter] = useState<"all" | "submitted" | "approved" | "rejected">("all");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const [searchText, setSearchText] = useState("");
+  const [exportingFormat, setExportingFormat] = useState<"xlsx" | "csv" | null>(null);
+  const [exportError, setExportError] = useState("");
 
   const canApprove = userRole === "pm" || userRole === "admin";
 
@@ -75,6 +81,56 @@ export function TimesheetsTab({ projectId, userRole }: { projectId: string; user
     }
   };
 
+  const filteredTimesheets = useMemo(() => {
+    const q = searchText.trim().toLowerCase();
+    return timesheets.filter((t) => {
+      const statusVal = String(t.status || "pending").toLowerCase();
+      if (statusFilter !== "all") {
+        if (statusFilter === "submitted") {
+          if (statusVal !== "submitted" && statusVal !== "pending") return false;
+        } else if (statusVal !== statusFilter) {
+          return false;
+        }
+      }
+      const rawDate = String(t.logDate || t.date_logged || t.log_date || "").slice(0, 10);
+      if (dateFrom && rawDate && rawDate < dateFrom) return false;
+      if (dateTo && rawDate && rawDate > dateTo) return false;
+      if (q) {
+        const hay = `${t.userName || t.user_name || ""} ${t.wbsName || ""} ${t.task_description || ""} ${t.notes || ""}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [timesheets, statusFilter, dateFrom, dateTo, searchText]);
+
+  const handleExport = async (format: "xlsx" | "csv") => {
+    setExportingFormat(format);
+    setExportError("");
+    try {
+      const params = new URLSearchParams({ project: projectId, format });
+      if (statusFilter !== "all") params.set("status", statusFilter);
+      if (dateFrom) params.set("from", dateFrom);
+      if (dateTo) params.set("to", dateTo);
+      const res = await fetch(`/api/admin/timesheets?${params.toString()}`);
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        setExportError(err.error || "Could not export timesheets.");
+        return;
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `project_timesheets_${new Date().toISOString().slice(0, 10)}.${format}`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      setExportError("Failed to download timesheets export.");
+    } finally {
+      setExportingFormat(null);
+    }
+  };
+
   if (loading) return <div className="p-6 animate-pulse bg-navy-50 h-64 rounded-xl" />;
 
   return (
@@ -86,7 +142,7 @@ export function TimesheetsTab({ projectId, userRole }: { projectId: string; user
             Track and approve logged hours (PM self-approvals are routed to their Reporting Manager)
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
           {canApprove && (
             <Link
               href={`/admin/timesheets?project=${projectId}`}
@@ -96,26 +152,108 @@ export function TimesheetsTab({ projectId, userRole }: { projectId: string; user
             </Link>
           )}
           <button
-            onClick={async () => {
-              const res = await fetch(`/api/admin/timesheets?project=${projectId}`);
-              if (res.ok) {
-                const blob = await res.blob();
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement("a");
-                a.href = url;
-                a.download = `project_timesheets_${new Date().toISOString().slice(0, 10)}.xlsx`;
-                a.click();
-                URL.revokeObjectURL(url);
-              }
-            }}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-navy-700 bg-white border border-navy-900/15 rounded-lg hover:bg-navy-50 transition-colors shadow-xs cursor-pointer"
+            type="button"
+            disabled={exportingFormat !== null}
+            onClick={() => void handleExport("xlsx")}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-navy-700 bg-white border border-navy-900/15 rounded-lg hover:bg-navy-50 transition-colors shadow-xs cursor-pointer disabled:opacity-50"
           >
             <svg className="w-3.5 h-3.5" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2">
               <path d="M3.5 13.5v2A1.5 1.5 0 0 0 5 17h10a1.5 1.5 0 0 0 1.5-1.5v-2M10 3.5v9M7 9.5l3 3.5 3-3.5" />
             </svg>
-            Export Excel
+            {exportingFormat === "xlsx" ? "Exporting…" : "Export Excel"}
+          </button>
+          <button
+            type="button"
+            disabled={exportingFormat !== null}
+            onClick={() => void handleExport("csv")}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-navy-700 bg-white border border-navy-900/15 rounded-lg hover:bg-navy-50 transition-colors shadow-xs cursor-pointer disabled:opacity-50"
+          >
+            <svg className="w-3.5 h-3.5" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2">
+              <path d="M3.5 13.5v2A1.5 1.5 0 0 0 5 17h10a1.5 1.5 0 0 0 1.5-1.5v-2M10 3.5v9M7 9.5l3 3.5 3-3.5" />
+            </svg>
+            {exportingFormat === "csv" ? "Exporting…" : "Export CSV"}
           </button>
         </div>
+      </div>
+
+      {exportError && (
+        <div className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2 text-xs text-red-700 flex items-center justify-between gap-2">
+          <span>{exportError}</span>
+          <button type="button" onClick={() => setExportError("")} className="font-bold cursor-pointer">✕</button>
+        </div>
+      )}
+
+      {/* Filter Bar */}
+      <div className="flex flex-wrap items-center gap-2.5 bg-white rounded-xl border border-navy-900/10 p-3 shadow-2xs">
+        <div className="inline-flex rounded-lg border border-navy-900/12 bg-neutral-50 p-0.5">
+          {(
+            [
+              { key: "all", label: "All" },
+              { key: "submitted", label: "Pending" },
+              { key: "approved", label: "Approved" },
+              { key: "rejected", label: "Rejected" },
+            ] as const
+          ).map((item) => (
+            <button
+              key={item.key}
+              type="button"
+              onClick={() => setStatusFilter(item.key)}
+              className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                statusFilter === item.key
+                  ? "bg-navy-900 text-white"
+                  : "text-navy-600 hover:text-navy-900"
+              }`}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <input
+            type="date"
+            value={dateFrom}
+            onChange={(e) => {
+              const v = e.target.value;
+              setDateFrom(v);
+              if (dateTo && v && dateTo < v) setDateTo(v);
+            }}
+            aria-label="From date"
+            title="From date"
+            className="h-8 rounded-lg border border-navy-900/14 bg-white px-2 text-xs text-navy-700 focus:border-navy-700 focus:outline-none"
+          />
+          <span className="text-xs text-navy-400">→</span>
+          <input
+            type="date"
+            value={dateTo}
+            min={dateFrom || undefined}
+            onChange={(e) => setDateTo(e.target.value)}
+            aria-label="To date"
+            title="To date"
+            className="h-8 rounded-lg border border-navy-900/14 bg-white px-2 text-xs text-navy-700 focus:border-navy-700 focus:outline-none"
+          />
+          {(dateFrom || dateTo) && (
+            <button
+              type="button"
+              onClick={() => {
+                setDateFrom("");
+                setDateTo("");
+              }}
+              className="h-8 px-1.5 text-xs text-navy-500 hover:text-navy-900 cursor-pointer"
+              title="Clear date filter"
+            >
+              ✕
+            </button>
+          )}
+        </div>
+
+        <input
+          type="text"
+          value={searchText}
+          onChange={(e) => setSearchText(e.target.value)}
+          placeholder="Search member or task…"
+          className="h-8 flex-1 min-w-[160px] max-w-[240px] rounded-lg border border-navy-900/14 bg-white px-2.5 text-xs text-navy-800 placeholder:text-navy-400 focus:border-navy-700 focus:outline-none"
+        />
       </div>
 
       {/* Missing timesheets callout for PMs/Admins */}
@@ -170,7 +308,7 @@ export function TimesheetsTab({ projectId, userRole }: { projectId: string; user
             </tr>
           </thead>
           <tbody className="divide-y divide-navy-500/10">
-            {timesheets.map((t) => {
+            {filteredTimesheets.map((t) => {
               const dateVal = t.logDate || t.date_logged || t.log_date;
               const formattedDate = dateVal ? formatDate(dateVal).split(",")[0] : "—";
               const userVal = t.userName || t.user_name || "—";
@@ -272,7 +410,7 @@ export function TimesheetsTab({ projectId, userRole }: { projectId: string; user
                 </tr>
               );
             })}
-            {timesheets.length === 0 && (
+            {filteredTimesheets.length === 0 && (
               <tr>
                 <td colSpan={canApprove ? 6 : 5} className="px-5 py-8 text-center text-navy-500">
                   No timesheets found for this project.
