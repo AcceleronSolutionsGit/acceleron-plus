@@ -229,6 +229,7 @@ export function TeamTab({
   const [activeCurrency, setActiveCurrency] = useState(currency || "INR");
   const [projStart, setProjStart] = useState(projectStartDate || "");
   const [projEnd, setProjEnd] = useState(projectEndDate || "");
+  const [isProjectDelayed, setIsProjectDelayed] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -248,6 +249,7 @@ export function TeamTab({
       setActiveCurrency("INR");
       if (data.projectStartDate) setProjStart(data.projectStartDate);
       if (data.projectEndDate) setProjEnd(data.projectEndDate);
+      setIsProjectDelayed(Boolean(data.isProjectDelayed));
       setError("");
     } catch {
       setError("Could not reach the server.");
@@ -300,6 +302,26 @@ export function TeamTab({
         )}
       </div>
 
+      {isProjectDelayed && (() => {
+        const today = todayISO();
+        const expiredMembers = team.filter(
+          (m) => m.isActive && m.endDate && (m.endDate < today || (projEnd && m.endDate <= projEnd))
+        );
+        return (
+          <div className="rounded-xl px-4 py-3 text-xs border bg-amber-50 border-amber-300 text-amber-950 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <span className="font-bold">Project Delayed — Planned End Date Passed ({projEnd || "—"}):</span>{" "}
+              You can extend resource allocation dates beyond the planned end date without changing the planned end date.
+              {expiredMembers.length > 0 && (
+                <span className="ml-1 font-semibold text-amber-900">
+                  {expiredMembers.length} active {expiredMembers.length === 1 ? "resource needs" : "resources need"} an allocation extension ({expiredMembers.slice(0, 4).map((m) => m.userName || m.employeeId).join(", ")}{expiredMembers.length > 4 ? ` +${expiredMembers.length - 4} more` : ""}).
+                </span>
+              )}
+            </div>
+          </div>
+        );
+      })()}
+
       {overAllocatedCount > 0 && (
         <div className="rounded-lg px-4 py-2.5 text-xs border bg-amber-500/5 border-amber-500/30 text-amber-800">
           <span className="font-medium">
@@ -326,6 +348,7 @@ export function TeamTab({
           currency={activeCurrency}
           defaultStartDate={projStart}
           defaultEndDate={projEnd}
+          isProjectDelayed={isProjectDelayed}
           onClose={() => setAdding(false)}
           onAdded={() => {
             setAdding(false);
@@ -372,6 +395,7 @@ export function TeamTab({
                 currency={activeCurrency}
                 projectStartDate={projStart}
                 projectEndDate={projEnd}
+                isProjectDelayed={isProjectDelayed}
                 onChanged={load}
               />
             ))}
@@ -463,6 +487,7 @@ function MemberRow({
   currency = "INR",
   projectStartDate,
   projectEndDate,
+  isProjectDelayed = false,
   onChanged,
 }: {
   member: Member;
@@ -475,6 +500,7 @@ function MemberRow({
   currency?: string;
   projectStartDate?: string;
   projectEndDate?: string;
+  isProjectDelayed?: boolean;
   onChanged: () => void;
 }) {
   // A PM row can only be edited or removed by an admin or another PM.
@@ -560,7 +586,7 @@ function MemberRow({
         setBusy(false);
         return;
       }
-      if (projectEndDate && effectiveEnd > projectEndDate) {
+      if (!isProjectDelayed && projectEndDate && effectiveEnd > projectEndDate) {
         setRowError(`Allocation To Date (${effectiveEnd}) cannot be after project end date (${projectEndDate}).`);
         setBusy(false);
         return;
@@ -843,7 +869,7 @@ function MemberRow({
                     type="date"
                     required
                     min={projectStartDate || undefined}
-                    max={projectEndDate || undefined}
+                    max={!isProjectDelayed && projectEndDate ? projectEndDate : undefined}
                     value={startDate}
                     onChange={(e) => setStartDate(e.target.value)}
                   />
@@ -853,7 +879,7 @@ function MemberRow({
                     type="date"
                     required
                     min={startDate || projectStartDate || undefined}
-                    max={projectEndDate || undefined}
+                    max={!isProjectDelayed && projectEndDate ? projectEndDate : undefined}
                     value={endDate}
                     onChange={(e) => setEndDate(e.target.value)}
                   />
@@ -988,7 +1014,7 @@ function MemberRow({
                             type="date"
                             required
                             min={projectStartDate || undefined}
-                            max={projectEndDate || undefined}
+                            max={!isProjectDelayed && projectEndDate ? projectEndDate : undefined}
                             value={p.startDate}
                             onChange={(e) => updatePeriod(idx, { startDate: e.target.value })}
                           />
@@ -999,7 +1025,7 @@ function MemberRow({
                             type="date"
                             required
                             min={p.startDate || projectStartDate || undefined}
-                            max={projectEndDate || undefined}
+                            max={!isProjectDelayed && projectEndDate ? projectEndDate : undefined}
                             value={p.endDate}
                             onChange={(e) => updatePeriod(idx, { endDate: e.target.value })}
                           />
@@ -1075,6 +1101,7 @@ function AddPersonPanel({
   currency = "INR",
   defaultStartDate = "",
   defaultEndDate = "",
+  isProjectDelayed = false,
   onClose,
   onAdded,
 }: {
@@ -1086,6 +1113,7 @@ function AddPersonPanel({
   currency?: string;
   defaultStartDate?: string | null;
   defaultEndDate?: string | null;
+  isProjectDelayed?: boolean;
   onClose: () => void;
   onAdded: () => void;
 }) {
@@ -1191,7 +1219,7 @@ function AddPersonPanel({
       setError(`Allocation From Date (${startDate}) cannot be before project start date (${defaultStartDate}).`);
       return;
     }
-    if (defaultEndDate && endDate > defaultEndDate) {
+    if (!isProjectDelayed && defaultEndDate && endDate > defaultEndDate) {
       setError(`Allocation To Date (${endDate}) cannot be after project end date (${defaultEndDate}).`);
       return;
     }
@@ -1385,7 +1413,7 @@ function AddPersonPanel({
               type="date"
               required
               min={defaultStartDate || undefined}
-              max={defaultEndDate || undefined}
+              max={!isProjectDelayed && defaultEndDate ? defaultEndDate : undefined}
               value={startDate}
               onChange={(e) => setStartDate(e.target.value)}
             />
@@ -1395,7 +1423,7 @@ function AddPersonPanel({
               type="date"
               required
               min={startDate || defaultStartDate || undefined}
-              max={defaultEndDate || undefined}
+              max={!isProjectDelayed && defaultEndDate ? defaultEndDate : undefined}
               value={endDate}
               onChange={(e) => setEndDate(e.target.value)}
             />

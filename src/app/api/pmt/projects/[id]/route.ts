@@ -200,8 +200,29 @@ export async function PATCH(req: Request, context: { params: Promise<{ id: strin
         );
       }
     }
-    if (body.actualEndDate !== undefined) projectUpdate.actual_end_date = body.actualEndDate;
-    if (body.actual_end_date !== undefined) projectUpdate.actual_end_date = body.actual_end_date;
+    if (body.actualEndDate !== undefined) projectUpdate.actual_end_date = toDateInput(body.actualEndDate) || null;
+    if (body.actual_end_date !== undefined) projectUpdate.actual_end_date = toDateInput(body.actual_end_date) || null;
+
+    // Automatically capture actual_end_date when closing a project if not explicitly provided.
+    const nextStatusLower = String(projectUpdate.status ?? existing.status ?? "").toLowerCase();
+    if (nextStatusLower === "closed") {
+      const resolvedActualEnd =
+        projectUpdate.actual_end_date !== undefined
+          ? projectUpdate.actual_end_date
+          : toDateInput(existing.actual_end_date) || null;
+      if (!resolvedActualEnd) {
+        projectUpdate.actual_end_date = todayIST();
+      }
+    }
+    if (projectUpdate.actual_end_date) {
+      const effectiveStart = toDateInput(projectUpdate.start_date !== undefined ? projectUpdate.start_date : existing.start_date);
+      if (effectiveStart && String(projectUpdate.actual_end_date).slice(0, 10) < effectiveStart) {
+        return NextResponse.json(
+          { error: `Actual end date (${projectUpdate.actual_end_date}) cannot be before start date (${effectiveStart}).` },
+          { status: 400 }
+        );
+      }
+    }
     if (body.clientCompanyName !== undefined) projectUpdate.client_company_name = body.clientCompanyName;
     if (body.client_company_name !== undefined) projectUpdate.client_company_name = body.client_company_name;
     if (body.deliveryManagerUserId !== undefined) projectUpdate.delivery_manager_user_id = body.deliveryManagerUserId;

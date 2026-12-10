@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/Button";
 import { Input, Select, Textarea } from "@/components/ui/Input";
 import { ManagerField, type PickedManager } from "@/components/project/ManagerPicker";
 import { cn, formatCurrency } from "@/lib/utils";
-import { toDateInput } from "@/lib/dates";
+import { toDateInput, todayISO } from "@/lib/dates";
 import { Project } from "@/lib/types";
 import { PROJECT_TAXONOMY, getTypesForCategory, getCategoryForType, normalizeCategory } from "@/lib/project-types";
 import { withBase } from "@/lib/base-path";
@@ -70,6 +70,7 @@ export function ProjectEditClient({ project, permissions }: { project: Project, 
     overheadPercent: project.overheadPercent !== undefined && project.overheadPercent !== null ? String(project.overheadPercent) : "0",
     startDate: toDateInput(project.startDate),
     plannedEndDate: toDateInput(project.plannedEndDate),
+    actualEndDate: toDateInput(project.actualEndDate),
     classification: project.classification || "non_group",
     zohoSalesOrderRef: project.zohoSalesOrderRef || "",
     poDetails: project.poDetails || "",
@@ -203,6 +204,7 @@ export function ProjectEditClient({ project, permissions }: { project: Project, 
         poDetails: draft.poDetails.trim() || null,
         startDate: draft.startDate || null,
         plannedEndDate: draft.plannedEndDate || null,
+        actualEndDate: draft.status === "closed" ? (draft.actualEndDate || todayISO()) : (draft.actualEndDate || null),
       };
 
       if (permissions.canChangeProjectManager) {
@@ -303,7 +305,13 @@ export function ProjectEditClient({ project, permissions }: { project: Project, 
                 <Select
                   label="Status"
                   value={draft.status}
-                  onChange={(e) => set("status", e.target.value)}
+                  onChange={(e) => {
+                    const nextStatus = e.target.value;
+                    set("status", nextStatus);
+                    if (nextStatus === "closed" && !draft.actualEndDate) {
+                      set("actualEndDate", todayISO());
+                    }
+                  }}
                 >
                   {STATUSES.map((s) => (
                     <option key={s.value} value={s.value}>
@@ -489,6 +497,17 @@ export function ProjectEditClient({ project, permissions }: { project: Project, 
                   onChange={(e) => set("plannedEndDate", e.target.value)}
                   error={show("plannedEndDate")}
                 />
+                {(draft.status === "closed" || draft.actualEndDate) && (
+                  <Input
+                    label="Actual end date"
+                    type="date"
+                    required={draft.status === "closed"}
+                    value={draft.actualEndDate}
+                    min={draft.startDate || undefined}
+                    onChange={(e) => set("actualEndDate", e.target.value)}
+                    hint="Captured when the project is closed (Planned End stays unchanged)."
+                  />
+                )}
               </div>
               {permissions.canViewFinancials ? (
                 <div className="space-y-4">

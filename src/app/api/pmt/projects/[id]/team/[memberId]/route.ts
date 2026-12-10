@@ -15,6 +15,7 @@ import { PM, toTeamRole } from "@/lib/team-roles";
 import { plannedCostFor, allocationPictureFor, describeOverallocation, parseAllocationPeriods } from "@/lib/staffing";
 import { rateForMargin } from "@/lib/margin";
 import { toDateInput } from "@/lib/dates";
+import { todayIST } from "@/lib/allocations";
 
 export const runtime = "nodejs";
 
@@ -189,6 +190,13 @@ export async function PATCH(req: Request, context: Params) {
     const projectEnd = (project.planned_end_date || project.actual_end_date)
       ? toDateInput(String(project.planned_end_date || project.actual_end_date))
       : null;
+    const projStatusLower = String(project.status ?? "").toLowerCase();
+    const isProjectDelayed =
+      !["closed", "cancelled", "scrapped"].includes(projStatusLower) &&
+      Boolean(
+        (project.planned_end_date && toDateInput(String(project.planned_end_date)) < todayIST()) ||
+          projStatusLower === "on_hold"
+      );
 
     const start = (updates.start_date !== undefined ? updates.start_date : toDateInput(existing.start_date as string)) as string | null;
     const end = (updates.end_date !== undefined ? updates.end_date : toDateInput(existing.end_date as string)) as string | null;
@@ -200,7 +208,7 @@ export async function PATCH(req: Request, context: Params) {
     if (projectStart && start && start < projectStart) {
       errors.push(`Allocation From Date (${start}) cannot be before the project start date (${projectStart}).`);
     }
-    if (projectEnd && end && end > projectEnd) {
+    if (!isProjectDelayed && projectEnd && end && end > projectEnd) {
       errors.push(`Allocation To Date (${end}) cannot be after the project end date (${projectEnd}).`);
     }
     if (parsedPeriods && parsedPeriods.length > 0) {
@@ -209,7 +217,7 @@ export async function PATCH(req: Request, context: Params) {
           errors.push(`Period start (${p.startDate}) cannot be before project start date (${projectStart}).`);
           break;
         }
-        if (projectEnd && p.endDate > projectEnd) {
+        if (!isProjectDelayed && projectEnd && p.endDate > projectEnd) {
           errors.push(`Period end (${p.endDate}) cannot be after project end date (${projectEnd}).`);
           break;
         }

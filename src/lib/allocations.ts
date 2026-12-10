@@ -622,3 +622,209 @@ export function toMatrix(report: AllocationReport): {
 
   return { header, rows };
 }
+
+// ═══════════════════════════════════════════════════════════════
+// Allocation Period Report — every resource assignment with its
+// allocation period across Active, Delayed, and Closed projects.
+// ═══════════════════════════════════════════════════════════════
+
+export type ProjectPeriodState = "active" | "delayed" | "closed";
+
+export interface AllocationPeriodReportRow {
+  assignmentId: string;
+  employeeId: string;
+  fullName: string;
+  department: string | null;
+  designation: string | null;
+  projectId: string;
+  projectCode: string;
+  projectName: string;
+  clientCompanyName: string | null;
+  projectStatus: string;
+  projectState: ProjectPeriodState;
+  projectStartDate: string | null;
+  projectPlannedEndDate: string | null;
+  projectActualEndDate: string | null;
+  roleInProject: string | null;
+  allocationPercent: number;
+  startDate: string | null;
+  endDate: string | null;
+  allocationPeriods: AllocationPeriod[] | null;
+  isExtendedBeyondPlannedEnd: boolean;
+  isActiveRow: boolean;
+}
+
+export interface AllocationPeriodReport {
+  generatedAt: string;
+  today: string;
+  rows: AllocationPeriodReportRow[];
+  summary: {
+    totalAllocations: number;
+    activeProjects: number;
+    delayedProjects: number;
+    closedProjects: number;
+    extendedCount: number;
+  };
+}
+
+export interface AllocationPeriodQuery {
+  projectState?: "all" | ProjectPeriodState | null;
+  from?: string | null;
+  to?: string | null;
+  search?: string | null;
+}
+
+export async function buildAllocationPeriodReport(
+  query: AllocationPeriodQuery = {}
+): Promise<AllocationPeriodReport> {
+  const today = todayIST();
+  const from = query.from ? toDateInput(query.from) || null : null;
+  const to = query.to ? toDateInput(query.to) || null : null;
+  const stateFilter = query.projectState && query.projectState !== "all" ? query.projectState : null;
+  const searchTerm = (query.search || "").trim().toLowerCase();
+
+  const [employees, allUsers, assignments] = await Promise.all([
+    identityDb("employee_master")
+      .select("employee_id", "full_name", "company_email_id", "designation", "department")
+      .catch(() => [] as Record<string, unknown>[]),
+    identityDb("users")
+      .select("id", "darwinbox_ref", "email", "full_name")
+      .catch(() => [] as Record<string, unknown>[]),
+    projectDb("project_team_members as ptm")
+      .join("projects as p", "p.id", "ptm.project_id")
+      .whereNull("p.scrapped_at")
+      .andWhere(function () {
+        this.whereNull("p.status").orWhereNotIn("p.status", ["cancelled", "scrapped"]);
+      })
+      .select(
+        "ptm.id as assignment_id",
+        "ptm.employee_id",
+        "ptm.user_id",
+        "ptm.user_name",
+        "ptm.project_id",
+        "ptm.role_in_project",
+        "ptm.allocation_percent",
+        "ptm.start_date",
+        "ptm.end_date",
+        "ptm.allocation_periods",
+        "ptm.is_active",
+        "p.code",
+        "p.name",
+        "p.status",
+        "p.client_company_name",
+        "p.start_date as project_start_date",
+        "p.planned_end_date as project_planned_end_date",
+        "p.actual_end_date as project_actual_end_date"
+      )
+      .orderBy([{ column: "p.code", order: "asc" }, { column: "ptm.user_name", order: "asc" }])
+      .catch(() => [] as Record<string, unknown>[]),
+  ]);
+
+  const empById = new Map<string, Record<string, unknown>>();
+  for (const e of employees) {
+    if (e.employee_id) empById.set(String(e.employee_id).trim(), e);
+  }
+  const resolveEmployeeId = buildEmployeeResolver(employees, allUsers, assignments);
+
+  const rows: AllocationPeriodReportRow[] = [];
+  const activeProjSet = new Set<string>();
+  const delayedProjSet = new Set<string>();
+  const closedProjSet = new Set<string>();
+
+  for (const r of assignments) {
+    const resolvedEmpId = resolveEmployeeId(r) || (r.employee_id ? String(r.employee_id).trim() : "");
+    const emp = resolvedEmpId ? empById.get(resolvedEmpId) : undefined;
+    const fullName = String(emp?.full_name || r.user_name || "Unknown");
+    const department = emp?.department ? String(emp.department) : null;
+    const designation = emp?.designation ? String(emp.designation) : null;
+
+    const statusLower = String(r.status ?? "active").trim().toLowerCase();
+    const projectStartDate = toDateInput(r.project_start_date as string) || null;
+    const projectPlannedEndDate = toDateInput(r.project_planned_end_date as string) || null;
+    const projectActualEndDate = toDateInput(r.project_actual_end_date as string) || null;
+
+    let projectState: ProjectPeriodState = "active";
+    if (statusLower === "closed") {
+      projectState = "closed";
+    } else if ((projectPlannedEndDate && projectPlannedEndDate < today) || statusLower === "on_hold") {
+      projectState = "delayed";
+    }
+
+    const startDate = toDateInput(r.start_date as string) || projectStartDate || null;
+    const endDate = toDateInput(r.end_date as string) || projectPlannedEndDate || null;
+    const periods = parseAllocationPeriods(r.allocation_periods);
+    const isExtendedBeyondPlannedEnd = Boolean(
+      projectPlannedEndDate &&
+        ((endDate && endDate > projectPlannedEndDate) ||
+          (periods && periods.some((p) => p.endDate > projectPlannedEndDate)))
+    );
+
+    if (stateFilter && projectState !== stateFilter) continue;
+
+    if (from || to) {
+      const f = from || "0000-01-01";
+      const t = to || "9999-12-31";
+      if (!overlapsRange(f, t, startDate, endDate)) continue;
+    }
+
+    const projectCode = String(r.code ?? "");
+    const projectName = String(r.name ?? "");
+    const clientCompanyName = r.client_company_name ? String(r.client_company_name) : null;
+
+    if (searchTerm) {
+      const hay = `${resolvedEmpId} ${fullName} ${department ?? ""} ${projectCode} ${projectName} ${clientCompanyName ?? ""}`.toLowerCase();
+      if (!hay.includes(searchTerm)) continue;
+    }
+
+    const pid = String(r.project_id);
+    if (projectState === "closed") closedProjSet.add(pid);
+    else if (projectState === "delayed") delayedProjSet.add(pid);
+    else activeProjSet.add(pid);
+
+    rows.push({
+      assignmentId: String(r.assignment_id ?? `${pid}-${resolvedEmpId || fullName}`),
+      employeeId: resolvedEmpId || "—",
+      fullName,
+      department,
+      designation,
+      projectId: pid,
+      projectCode,
+      projectName,
+      clientCompanyName,
+      projectStatus: statusLower,
+      projectState,
+      projectStartDate,
+      projectPlannedEndDate,
+      projectActualEndDate,
+      roleInProject: r.role_in_project ? String(r.role_in_project) : null,
+      allocationPercent: Number(r.allocation_percent ?? 0),
+      startDate,
+      endDate,
+      allocationPeriods: periods,
+      isExtendedBeyondPlannedEnd,
+      isActiveRow: r.is_active === true || r.is_active === null || r.is_active === undefined,
+    });
+  }
+
+  // Sort: Delayed first, then Active, then Closed; within each by projectCode & fullName
+  const stateRank: Record<ProjectPeriodState, number> = { delayed: 0, active: 1, closed: 2 };
+  rows.sort(
+    (a, b) =>
+      stateRank[a.projectState] - stateRank[b.projectState] ||
+      a.projectCode.localeCompare(b.projectCode) ||
+      a.fullName.localeCompare(b.fullName)
+  );
+
+  return {
+    generatedAt: new Date().toISOString(),
+    today,
+    rows,
+    summary: {
+      totalAllocations: rows.length,
+      activeProjects: activeProjSet.size,
+      delayedProjects: delayedProjSet.size,
+      closedProjects: closedProjSet.size,
+      extendedCount: rows.filter((r) => r.isExtendedBeyondPlannedEnd).length,
+    },
+  };
+}

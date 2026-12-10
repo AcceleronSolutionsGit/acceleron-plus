@@ -16,7 +16,7 @@ import {
   projectStatusColor, milestoneStatusColor, riskStatusColor, impactColor, ticketStatusColor, priorityColor,
   ticketTypeColor, ticketTypeDotColor, cn, cleanProjectName, cleanProjectDesc,
 } from "@/lib/utils";
-import { toDateInput } from "@/lib/dates";
+import { toDateInput, todayISO } from "@/lib/dates";
 import { withBase } from "@/lib/base-path";
 import { phaseColorClass } from "../ProjectListClient";
 import { DocumentsTab } from "./DocumentsTab";
@@ -122,6 +122,10 @@ export function ProjectDetailClient({
   const [isUpdatingPhase, setIsUpdatingPhase] = useState(false);
   const [phaseSyncSuccess, setPhaseSyncSuccess] = useState(false);
   const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
+  const [showCloseModal, setShowCloseModal] = useState(false);
+  const [closeActualEndDate, setCloseActualEndDate] = useState(() =>
+    toDateInput(initialProject.actualEndDate) || todayISO()
+  );
 
   // Sync state whenever props update from server component revalidation
   useEffect(() => {
@@ -202,24 +206,33 @@ export function ProjectDetailClient({
     { value: "cancelled", label: "Cancelled" },
   ] as const;
 
-  const handleStatusChange = async (newStatus: string) => {
-    if (newStatus === project.status) return;
+  const submitStatusChange = async (newStatus: string, actualEndDate?: string) => {
     setIsUpdatingStatus(true);
     try {
+      const payload: Record<string, unknown> = { status: newStatus };
+      if (newStatus === "closed" && actualEndDate) {
+        payload.actualEndDate = actualEndDate;
+      }
       const res = await fetch(`/api/pmt/projects/${project.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status: newStatus }),
+        body: JSON.stringify(payload),
       });
       if (res.ok) {
         const data = await res.json();
         if (data.project) {
           setProject(data.project);
         } else {
-          setProject((prev) => ({ ...prev, status: newStatus as Project["status"] }));
+          setProject((prev) => ({
+            ...prev,
+            status: newStatus as Project["status"],
+            ...(newStatus === "closed" && actualEndDate ? { actualEndDate } : {}),
+          }));
         }
+        setShowCloseModal(false);
       } else {
-        alert("Failed to update status. Please try again.");
+        const err = await res.json().catch(() => ({}));
+        alert(err.error || "Failed to update status. Please try again.");
       }
     } catch (err) {
       console.error("Status change error:", err);
@@ -227,6 +240,16 @@ export function ProjectDetailClient({
     } finally {
       setIsUpdatingStatus(false);
     }
+  };
+
+  const handleStatusChange = async (newStatus: string) => {
+    if (newStatus === project.status) return;
+    if (newStatus === "closed") {
+      setCloseActualEndDate(toDateInput(project.actualEndDate) || todayISO());
+      setShowCloseModal(true);
+      return;
+    }
+    await submitStatusChange(newStatus);
   };
 
 
@@ -581,6 +604,9 @@ export function ProjectDetailClient({
           )}
           <MetaItem label="Start Date" value={formatDate(project.startDate)} />
           <MetaItem label="Planned End" value={formatDate(project.plannedEndDate)} />
+          {project.actualEndDate && (
+            <MetaItem label="Actual End" value={formatDate(project.actualEndDate)} />
+          )}
           <MetaItem
             label="ITSM Sync"
             value={project.itsmContextId ? "Linked (Active)" : "Pending"}
@@ -594,6 +620,72 @@ export function ProjectDetailClient({
           )}
         </div>
       </Card>
+
+      {/* Delayed Project Reminder Banner for PMs / Admins */}
+      {(() => {
+        const statusLower = String(project.status ?? "").toLowerCase();
+        const plannedIso = toDateInput(project.plannedEndDate);
+        const isDelayed =
+          !["closed", "cancelled", "scrapped"].includes(statusLower) &&
+          Boolean(plannedIso && plannedIso < todayISO());
+        if (!isDelayed || (userRole !== "pm" && userRole !== "admin")) return null;
+        return (
+          <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-950">
+            <div>
+              <span className="font-bold">Reminder: Planned End Date ({formatDate(project.plannedEndDate)}) has passed.</span>{" "}
+              Please review and extend resource allocation periods in the Team tab (the project&apos;s Planned End Date will remain unchanged).
+            </div>
+            <button
+              type="button"
+              onClick={() => setSelectedTab("team")}
+              className="px-3 py-1.5 rounded-lg bg-amber-900 text-white font-semibold hover:bg-amber-800 transition-colors cursor-pointer shrink-0"
+            >
+              Review Resource Allocations →
+            </button>
+          </div>
+        );
+      })()}
+
+      {/* Close Project — Capture Actual End Date Modal */}
+      <Modal
+        isOpen={showCloseModal}
+        onClose={() => !isUpdatingStatus && setShowCloseModal(false)}
+        title="Close Project — Capture Actual End Date"
+      >
+        <div className="space-y-4">
+          <p className="text-xs text-navy-600">
+            Record the actual completion date for{" "}
+            <strong className="text-navy-900">{project.code} — {project.name}</strong>. The Planned End Date ({formatDate(project.plannedEndDate)}) will remain preserved for variance tracking.
+          </p>
+          <Input
+            label="Actual End Date"
+            type="date"
+            required
+            min={toDateInput(project.startDate) || undefined}
+            value={closeActualEndDate}
+            onChange={(e) => setCloseActualEndDate(e.target.value)}
+          />
+          <div className="flex justify-end gap-2 pt-2">
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={isUpdatingStatus}
+              onClick={() => setShowCloseModal(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              loading={isUpdatingStatus}
+              disabled={!closeActualEndDate}
+              onClick={() => void submitStatusChange("closed", closeActualEndDate)}
+            >
+              Confirm Close Project
+            </Button>
+          </div>
+        </div>
+      </Modal>
 
       {/* Project End-to-End Flow Pipeline Banner */}
       <div className="bg-white rounded-xl border border-navy-500/10 p-4 shadow-sm overflow-x-auto">

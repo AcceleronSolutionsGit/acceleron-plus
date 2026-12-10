@@ -6,7 +6,12 @@ import { StatCard } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Badge, CodeChip } from "@/components/ui/Badge";
 import { cn } from "@/lib/utils";
-import type { AllocationReport, AllocationState } from "@/lib/allocations";
+import type {
+  AllocationReport,
+  AllocationState,
+  AllocationPeriodReport,
+  ProjectPeriodState,
+} from "@/lib/allocations";
 
 type Granularity = "daily" | "weekly" | "monthly" | "custom" | "all";
 type StateFilter = "all" | "over" | "full" | "under" | "bench";
@@ -69,7 +74,18 @@ function shiftMonth(ym: string, delta: number): string {
 }
 
 export function AllocationReportClient({ isAdmin = false }: { isAdmin?: boolean }) {
+  const [reportTab, setReportTab] = useState<"utilisation" | "periods">("utilisation");
   const [granularity, setGranularity] = useState<Granularity>("daily");
+
+  // Allocation Period Report state (Active / Delayed / Closed projects)
+  const [periodReport, setPeriodReport] = useState<AllocationPeriodReport | null>(null);
+  const [periodLoading, setPeriodLoading] = useState(false);
+  const [periodError, setPeriodError] = useState("");
+  const [periodStateFilter, setPeriodStateFilter] = useState<"all" | ProjectPeriodState>("all");
+  const [periodFrom, setPeriodFrom] = useState("");
+  const [periodTo, setPeriodTo] = useState("");
+  const [periodSearch, setPeriodSearch] = useState("");
+  const [exportingPeriods, setExportingPeriods] = useState<"xlsx" | "csv" | null>(null);
   const [dayDate, setDayDate] = useState<string>(() => todayISO());
   const [weekAnchor, setWeekAnchor] = useState<string>(() => todayISO());
   const [monthValue, setMonthValue] = useState<string>(() => todayISO().slice(0, 7));
@@ -132,6 +148,57 @@ export function AllocationReportClient({ isAdmin = false }: { isAdmin?: boolean 
     const t = setTimeout(load, search ? 250 : 0);
     return () => clearTimeout(t);
   }, [load, search]);
+
+  const loadPeriods = useCallback(async () => {
+    setPeriodLoading(true);
+    setPeriodError("");
+    try {
+      const p = new URLSearchParams();
+      if (periodStateFilter !== "all") p.set("projectState", periodStateFilter);
+      if (periodFrom) p.set("from", periodFrom);
+      if (periodTo) p.set("to", periodTo);
+      if (periodSearch.trim()) p.set("search", periodSearch.trim());
+      const res = await fetch(`/api/reports/allocations/periods?${p.toString()}`, { cache: "no-store" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setPeriodError(data.error || "Could not load allocation period report.");
+        return;
+      }
+      setPeriodReport(data.report);
+    } catch {
+      setPeriodError("Failed to fetch allocation period report.");
+    } finally {
+      setPeriodLoading(false);
+    }
+  }, [periodStateFilter, periodFrom, periodTo, periodSearch]);
+
+  useEffect(() => {
+    if (reportTab !== "periods") return;
+    const t = setTimeout(loadPeriods, periodSearch ? 250 : 0);
+    return () => clearTimeout(t);
+  }, [reportTab, loadPeriods, periodSearch]);
+
+  const exportPeriods = async (format: "xlsx" | "csv") => {
+    setExportingPeriods(format);
+    try {
+      const p = new URLSearchParams({ format });
+      if (periodStateFilter !== "all") p.set("projectState", periodStateFilter);
+      if (periodFrom) p.set("from", periodFrom);
+      if (periodTo) p.set("to", periodTo);
+      if (periodSearch.trim()) p.set("search", periodSearch.trim());
+      const res = await fetch(`/api/reports/allocations/periods?${p.toString()}`, { cache: "no-store" });
+      if (!res.ok) return;
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `allocation_periods_${todayISO()}.${format}`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } finally {
+      setExportingPeriods(null);
+    }
+  };
 
   useEffect(() => {
     const onFocus = () => load();
@@ -264,12 +331,248 @@ export function AllocationReportClient({ isAdmin = false }: { isAdmin?: boolean 
               Directory View
             </Button>
           </Link>
-          <Button variant="primary" size="sm" onClick={exportCsv} disabled={filteredRows.length === 0}>
-            Export CSV
-          </Button>
+          {reportTab === "utilisation" ? (
+            <Button variant="primary" size="sm" onClick={exportCsv} disabled={filteredRows.length === 0}>
+              Export CSV
+            </Button>
+          ) : (
+            <>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => void exportPeriods("csv")}
+                disabled={exportingPeriods !== null}
+              >
+                {exportingPeriods === "csv" ? "Exporting…" : "Export CSV"}
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => void exportPeriods("xlsx")}
+                disabled={exportingPeriods !== null}
+              >
+                {exportingPeriods === "xlsx" ? "Exporting…" : "Export Excel"}
+              </Button>
+            </>
+          )}
         </div>
       </div>
 
+      {/* Report Mode Switcher */}
+      <div className="inline-flex rounded-xl border border-navy-900/12 bg-white p-1 shadow-2xs">
+        <button
+          type="button"
+          onClick={() => setReportTab("utilisation")}
+          className={cn(
+            "px-4 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer",
+            reportTab === "utilisation"
+              ? "bg-navy-900 text-white shadow-2xs"
+              : "text-navy-600 hover:bg-navy-50 hover:text-navy-900"
+          )}
+        >
+          Employee Utilisation
+        </button>
+        <button
+          type="button"
+          onClick={() => setReportTab("periods")}
+          className={cn(
+            "px-4 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer",
+            reportTab === "periods"
+              ? "bg-navy-900 text-white shadow-2xs"
+              : "text-navy-600 hover:bg-navy-50 hover:text-navy-900"
+          )}
+        >
+          Allocation Period Report (Active / Delayed / Closed)
+        </button>
+      </div>
+
+      {reportTab === "periods" ? (
+        <div className="space-y-5">
+          {/* Period Report Filter Bar */}
+          <div className="bg-white rounded-2xl border border-navy-900/10 p-4 shadow-xs flex flex-wrap items-center gap-3">
+            <div className="inline-flex rounded-xl border border-navy-900/12 bg-neutral-50 p-1">
+              {(
+                [
+                  { id: "all", label: "All Projects" },
+                  { id: "active", label: "Active" },
+                  { id: "delayed", label: "Delayed" },
+                  { id: "closed", label: "Closed" },
+                ] as const
+              ).map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => setPeriodStateFilter(s.id)}
+                  className={cn(
+                    "px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer",
+                    periodStateFilter === s.id
+                      ? "bg-navy-900 text-white shadow-2xs"
+                      : "text-navy-600 hover:bg-white hover:text-navy-900"
+                  )}
+                >
+                  {s.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-navy-900/14 bg-white px-2.5">
+              <input
+                type="date"
+                value={periodFrom}
+                onChange={(e) => setPeriodFrom(e.target.value)}
+                aria-label="Period from date"
+                className="h-7 bg-transparent text-xs text-navy-800 focus:outline-none"
+              />
+              <span className="text-xs text-navy-400">→</span>
+              <input
+                type="date"
+                value={periodTo}
+                min={periodFrom || undefined}
+                onChange={(e) => setPeriodTo(e.target.value)}
+                aria-label="Period to date"
+                className="h-7 bg-transparent text-xs text-navy-800 focus:outline-none"
+              />
+              {(periodFrom || periodTo) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPeriodFrom("");
+                    setPeriodTo("");
+                  }}
+                  className="text-xs text-navy-400 hover:text-navy-900 cursor-pointer"
+                >
+                  ✕
+                </button>
+              )}
+            </div>
+
+            <input
+              type="text"
+              value={periodSearch}
+              onChange={(e) => setPeriodSearch(e.target.value)}
+              placeholder="Search employee, project code/name, or client…"
+              className="flex-1 min-w-[220px] h-9 rounded-lg border border-navy-900/14 px-3 text-xs text-navy-900 focus:border-navy-700 focus:outline-none"
+            />
+          </div>
+
+          {/* Period Report KPI Strip */}
+          {periodReport && (
+            <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+              <StatCard label="Total Allocations" value={periodReport.summary.totalAllocations} accentTop="#1e2b58" />
+              <StatCard label="Active Projects" value={periodReport.summary.activeProjects} tone="positive" accentTop="#10b981" />
+              <StatCard label="Delayed Projects" value={periodReport.summary.delayedProjects} accentTop="#f59e0b" />
+              <StatCard label="Closed Projects" value={periodReport.summary.closedProjects} accentTop="#64748b" />
+              <StatCard label="Extended Past Planned End" value={periodReport.summary.extendedCount} accentTop="#ef4444" />
+            </div>
+          )}
+
+          {periodError && (
+            <div className="rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-xs text-red-700">
+              {periodError}
+            </div>
+          )}
+
+          <div className="bg-white rounded-2xl border border-navy-900/10 shadow-xs overflow-hidden">
+            {periodLoading && !periodReport ? (
+              <div className="p-12 text-center text-sm text-navy-400">Loading allocation period report…</div>
+            ) : !periodReport || periodReport.rows.length === 0 ? (
+              <div className="p-12 text-center text-sm text-navy-400">No allocations match the current filters.</div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="bg-neutral-50/80 border-b border-neutral-100 text-[10px] uppercase tracking-wider text-navy-500">
+                      <th className="text-left py-3 px-4 font-semibold">Employee</th>
+                      <th className="text-left py-3 px-4 font-semibold">Project</th>
+                      <th className="text-left py-3 px-4 font-semibold">Project State</th>
+                      <th className="text-left py-3 px-4 font-semibold">Planned / Actual End</th>
+                      <th className="text-left py-3 px-4 font-semibold">Allocation Period</th>
+                      <th className="text-right py-3 px-4 font-semibold">Alloc %</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-neutral-100">
+                    {periodReport.rows.map((r) => (
+                      <tr key={r.assignmentId} className="hover:bg-navy-50/30 transition-colors">
+                        <td className="py-3 px-4">
+                          <div className="flex items-center gap-2">
+                            <CodeChip>{r.employeeId}</CodeChip>
+                            <div>
+                              <div className="font-semibold text-navy-900">{r.fullName}</div>
+                              {r.department && <div className="text-[11px] text-navy-400">{r.department}</div>}
+                            </div>
+                          </div>
+                        </td>
+                        <td className="py-3 px-4">
+                          <Link
+                            href={`/pmt/${r.projectCode || r.projectId}?tab=team`}
+                            className="font-mono font-bold text-blue-700 hover:underline"
+                          >
+                            {r.projectCode}
+                          </Link>
+                          <div className="font-medium text-navy-900">{r.projectName}</div>
+                          {r.clientCompanyName && (
+                            <div className="text-[11px] text-navy-400">{r.clientCompanyName}</div>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 whitespace-nowrap">
+                          <Badge
+                            variant={
+                              r.projectState === "delayed"
+                                ? "warning"
+                                : r.projectState === "closed"
+                                  ? "neutral"
+                                  : "success"
+                            }
+                          >
+                            {r.projectState === "delayed"
+                              ? "Delayed"
+                              : r.projectState === "closed"
+                                ? "Closed"
+                                : "Active"}
+                          </Badge>
+                        </td>
+                        <td className="py-3 px-4 whitespace-nowrap tabular-nums text-navy-600">
+                          <div>Planned: <span className="font-medium text-navy-900">{r.projectPlannedEndDate || "—"}</span></div>
+                          {r.projectActualEndDate && (
+                            <div className="text-[11px] text-slate-600">
+                              Actual: <span className="font-semibold text-slate-900">{r.projectActualEndDate}</span>
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 tabular-nums">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="font-medium text-navy-900">
+                              {r.startDate || "—"} → {r.endDate || "—"}
+                            </span>
+                            {r.isExtendedBeyondPlannedEnd && (
+                              <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300">
+                                Extended
+                              </span>
+                            )}
+                          </div>
+                          {r.allocationPeriods && r.allocationPeriods.length > 1 && (
+                            <div className="text-[11px] text-navy-500 mt-0.5 space-y-0.5">
+                              {r.allocationPeriods.map((p, idx) => (
+                                <div key={idx}>
+                                  {p.startDate} → {p.endDate}: {p.allocationPercent}%
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 text-right font-bold tabular-nums text-navy-900">
+                          {r.allocationPercent}%
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
+      ) : (
+        <>
       {/* Granularity & Date Picker Bar */}
       <div className="bg-white rounded-2xl border border-navy-900/10 p-4 shadow-xs space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -681,6 +984,8 @@ export function AllocationReportClient({ isAdmin = false }: { isAdmin?: boolean 
           </div>
         )}
       </div>
+        </>
+      )}
     </div>
   );
 }

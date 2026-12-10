@@ -26,6 +26,7 @@ import {
 } from "@/lib/staffing";
 import { rateForMargin } from "@/lib/margin";
 import { toDateInput } from "@/lib/dates";
+import { todayIST } from "@/lib/allocations";
 
 export const runtime = "nodejs";
 
@@ -110,6 +111,14 @@ export async function GET(req: Request, context: Params) {
       }
     }
 
+    const projectPlannedEnd = guard.project.planned_end_date
+      ? toDateInput(String(guard.project.planned_end_date))
+      : null;
+    const projStatusLower = String(guard.project.status ?? "").toLowerCase();
+    const isProjectDelayed =
+      !["closed", "cancelled", "scrapped"].includes(projStatusLower) &&
+      Boolean((projectPlannedEnd && projectPlannedEnd < todayIST()) || projStatusLower === "on_hold");
+
     return NextResponse.json({
       success: true,
       team: withLoad,
@@ -118,6 +127,7 @@ export async function GET(req: Request, context: Params) {
       projectEndDate: (guard.project.planned_end_date || guard.project.actual_end_date)
         ? String(guard.project.planned_end_date || guard.project.actual_end_date).slice(0, 10)
         : null,
+      isProjectDelayed,
       currency: guard.project.currency || "INR",
       // Bands are what the "add someone" form needs; a person who
       // cannot see cost gets the names without the rates.
@@ -310,11 +320,20 @@ export async function POST(req: Request, context: Params) {
       bandNote = "Non-Darwinbox external resource (custom CTC / daily cost)";
     }
 
-    // Default dates from project if not explicitly supplied, and enforce mandatory + project bounds
+    // Default dates from project if not explicitly supplied, and enforce mandatory + project bounds.
+    // When a project is delayed (planned_end_date passed or on_hold while still open),
+    // allow extending resource allocations beyond planned_end_date without changing planned_end_date.
     const projectStart = project.start_date ? toDateInput(String(project.start_date)) : null;
     const projectEnd = (project.planned_end_date || project.actual_end_date)
       ? toDateInput(String(project.planned_end_date || project.actual_end_date))
       : null;
+    const projStatusLower = String(project.status ?? "").toLowerCase();
+    const isProjectDelayed =
+      !["closed", "cancelled", "scrapped"].includes(projStatusLower) &&
+      Boolean(
+        (project.planned_end_date && toDateInput(String(project.planned_end_date)) < todayIST()) ||
+          projStatusLower === "on_hold"
+      );
 
     let startDate = toDateInput(body.startDate as string) || null;
     let endDate = toDateInput(body.endDate as string) || null;
@@ -338,7 +357,7 @@ export async function POST(req: Request, context: Params) {
     if (projectStart && startDate && startDate < projectStart) {
       dateErrors.push(`Allocation From Date (${startDate}) cannot be before the project start date (${projectStart}).`);
     }
-    if (projectEnd && endDate && endDate > projectEnd) {
+    if (!isProjectDelayed && projectEnd && endDate && endDate > projectEnd) {
       dateErrors.push(`Allocation To Date (${endDate}) cannot be after the project end date (${projectEnd}).`);
     }
     if (hasPeriods && allocationPeriods) {
@@ -351,7 +370,7 @@ export async function POST(req: Request, context: Params) {
           dateErrors.push(`Period start (${p.startDate}) cannot be before project start date (${projectStart}).`);
           break;
         }
-        if (projectEnd && p.endDate > projectEnd) {
+        if (!isProjectDelayed && projectEnd && p.endDate > projectEnd) {
           dateErrors.push(`Period end (${p.endDate}) cannot be after project end date (${projectEnd}).`);
           break;
         }
