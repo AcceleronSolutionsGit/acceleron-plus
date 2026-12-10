@@ -8,7 +8,7 @@ export const metadata: Metadata = { title: "ITSM Groups Master" };
 
 export default async function ItsmGroupsPage() {
   const auth = await requireSession();
-  if (!auth.ok) redirect("/auth/sign-in");
+  if (!auth.ok) redirect("/login");
 
   // Restrict to admins or specific roles
   const allRoles = [auth.session.role, ...(auth.session.additionalRoleCodes || [])];

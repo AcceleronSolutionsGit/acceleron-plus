@@ -8,7 +8,7 @@ export const metadata: Metadata = { title: "New ITSM Group" };
 
 export default async function NewItsmGroupPage() {
   const auth = await requireSession();
-  if (!auth.ok) redirect("/auth/sign-in");
+  if (!auth.ok) redirect("/login");
 
   const users = await identityDb("users")
     .where("is_active", true)

@@ -289,7 +289,7 @@ export function GanttTab({ wbsItems, milestones, projectStartDate, projectEndDat
                         {t.type === "milestone" ? (
                           // Milestone Diamond
                           <div
-                            className="absolute flex items-center gap-1.5 group cursor-pointer z-10"
+                            className="absolute flex items-center gap-1.5 group z-10"
                             style={{ left: `${leftPos}%` }}
                           >
                             <div className="w-4 h-4 rotate-45 bg-amber-500 shadow-md border-2 border-white transform transition-transform group-hover:scale-125" />
@@ -300,7 +300,7 @@ export function GanttTab({ wbsItems, milestones, projectStartDate, projectEndDat
                         ) : (
                           // Bar
                           <div
-                            className={`absolute h-6 rounded-lg shadow-sm flex items-center px-2 text-white text-[10px] font-medium transition-all group overflow-hidden cursor-pointer ${
+                            className={`absolute h-6 rounded-lg shadow-sm flex items-center px-2 text-white text-[10px] font-medium transition-all group overflow-hidden ${
                               t.type === "phase"
                                 ? "bg-navy-900 border border-navy-800"
                                 : "bg-blue-600 border border-blue-500"

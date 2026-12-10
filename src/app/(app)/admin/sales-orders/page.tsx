@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 
 export default async function AdminSalesOrdersPage() {
   const auth = await requireRole(["admin", "pm"]);
-  if (!auth.ok) redirect("/auth/sign-in");
+  if (!auth.ok) redirect("/login");
 
   return <SalesOrdersClient />;
 }

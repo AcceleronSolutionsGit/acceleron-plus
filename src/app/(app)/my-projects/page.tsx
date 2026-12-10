@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 
 export default async function MyProjectsPage() {
   const session = await getSession();
-  if (!session) redirect("/auth/sign-in");
+  if (!session) redirect("/login");
 
   const isAdmin = session.role === "admin" || Boolean(session.additionalRoles?.includes("admin"));
   const isDmOrPm =

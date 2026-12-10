@@ -29,13 +29,13 @@ export default function ConvertLeadPage({ params }: { params: Promise<{ id: stri
       try {
         const [leadRes, sessionsRes, docsRes] = await Promise.all([
           fetch(`/api/pmt/leads/${leadId}`),
-          fetch(`/api/pmt/leads/${leadId}/sessions`),
+          fetch(`/api/pmt/leads/${leadId}/solutioning`),
           fetch(`/api/pmt/leads/${leadId}/documents`)
         ]);
 
-        const leadData = await leadRes.json();
-        const sessionsData = await sessionsRes.json();
-        const docsData = await docsRes.json();
+        const leadData = await leadRes.json().catch(() => ({}));
+        const sessionsData = await sessionsRes.json().catch(() => ({}));
+        const docsData = await docsRes.json().catch(() => ({}));
 
         if (leadData?.lead) {
           setLead(leadData.lead);

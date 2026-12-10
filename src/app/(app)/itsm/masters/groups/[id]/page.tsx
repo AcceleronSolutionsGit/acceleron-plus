@@ -8,7 +8,7 @@ export const metadata: Metadata = { title: "Edit ITSM Group" };
 
 export default async function EditItsmGroupPage({ params }: { params: { id: string } }) {
   const auth = await requireSession();
-  if (!auth.ok) redirect("/auth/sign-in");
+  if (!auth.ok) redirect("/login");
 
   const group = await itsmDb("service_groups").where({ id: params.id }).first();
   if (!group) return notFound();
