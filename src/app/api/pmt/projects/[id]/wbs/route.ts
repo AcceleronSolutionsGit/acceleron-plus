@@ -121,18 +121,81 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
       values.sprint_id = null;
     }
 
-    if (!values.code) {
-      values.code = `WBS-${String(values.sequence).padStart(3, "0")}`;
+    const existingCodeRows = (await projectDb("wbs_items")
+      .where("project_id", project.id)
+      .select("code")) as Array<{ code: string | null }>;
+    const existingCodesLower = new Set(
+      existingCodeRows.map((r) => String(r.code ?? "").trim().toLowerCase()).filter(Boolean)
+    );
+
+    const pickNextCode = (): string => {
+      let maxNum = 0;
+      for (const r of existingCodeRows) {
+        const m = /^wbs-(\d+)$/i.exec(String(r.code ?? "").trim());
+        if (m) {
+          const n = parseInt(m[1], 10);
+          if (n > maxNum) maxNum = n;
+        }
+      }
+      let nextNum = maxNum + 1;
+      let candidate = `WBS-${String(nextNum).padStart(3, "0")}`;
+      while (existingCodesLower.has(candidate.toLowerCase())) {
+        nextNum += 1;
+        candidate = `WBS-${String(nextNum).padStart(3, "0")}`;
+      }
+      existingCodesLower.add(candidate.toLowerCase());
+      return candidate;
+    };
+
+    const userSuppliedCode = Boolean(values.code && String(values.code).trim());
+    if (userSuppliedCode) {
+      const trimmed = String(values.code).trim();
+      if (existingCodesLower.has(trimmed.toLowerCase())) {
+        return validationError([`WBS code "${trimmed}" already exists in this project.`]);
+      }
+      values.code = trimmed;
+    } else {
+      values.code = pickNextCode();
     }
 
-    const [newItem] = await projectDb("wbs_items")
-      .insert({
-        ...values,
-        project_id: project.id,
-        created_at: new Date(),
-        updated_at: new Date(),
-      })
-      .returning("*");
+    let newItem: Record<string, any>;
+    try {
+      [newItem] = await projectDb("wbs_items")
+        .insert({
+          ...values,
+          project_id: project.id,
+          created_at: new Date(),
+          updated_at: new Date(),
+        })
+        .returning("*");
+    } catch (insertErr: any) {
+      if (insertErr?.code === "23505" && insertErr?.constraint === "uq_wbs_project_code") {
+        if (userSuppliedCode) {
+          return validationError([`WBS code "${values.code}" already exists in this project.`]);
+        }
+        // Concurrent auto-code collision: re-pick a fresh unused code and retry once
+        const freshRows = (await projectDb("wbs_items")
+          .where("project_id", project.id)
+          .select("code")) as Array<{ code: string | null }>;
+        existingCodeRows.length = 0;
+        existingCodeRows.push(...freshRows);
+        existingCodesLower.clear();
+        for (const r of freshRows) {
+          if (r.code) existingCodesLower.add(String(r.code).trim().toLowerCase());
+        }
+        values.code = pickNextCode();
+        [newItem] = await projectDb("wbs_items")
+          .insert({
+            ...values,
+            project_id: project.id,
+            created_at: new Date(),
+            updated_at: new Date(),
+          })
+          .returning("*");
+      } else {
+        throw insertErr;
+      }
+    }
 
     if (newItem.status && newItem.status !== "not_started") {
       notifyAsync(

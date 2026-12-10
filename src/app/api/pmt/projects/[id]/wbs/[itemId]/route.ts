@@ -87,6 +87,21 @@ export async function PATCH(req: Request, context: Params) {
         : "plan.edit";
     if (!can(access, required)) return capabilityDenied(access, required);
 
+    if (values.code !== undefined && values.code !== null) {
+      const trimmedCode = String(values.code).trim();
+      if (trimmedCode) {
+        const dup = await projectDb("wbs_items")
+          .where("project_id", project.id)
+          .andWhereNot("id", itemId)
+          .whereRaw("lower(trim(code)) = ?", [trimmedCode.toLowerCase()])
+          .first();
+        if (dup) {
+          return validationError([`WBS code "${trimmedCode}" already exists in this project.`]);
+        }
+        values.code = trimmedCode;
+      }
+    }
+
     // Re-parenting checks.
     if (values.parent_wbs_id !== undefined && values.parent_wbs_id !== null) {
       const parentId = values.parent_wbs_id as string;
