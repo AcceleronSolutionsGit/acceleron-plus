@@ -86,6 +86,7 @@ export function AllocationReportClient({ isAdmin = false }: { isAdmin?: boolean 
   const [periodTo, setPeriodTo] = useState("");
   const [periodSearch, setPeriodSearch] = useState("");
   const [exportingPeriods, setExportingPeriods] = useState<"xlsx" | "csv" | null>(null);
+  const [exportingExcel, setExportingExcel] = useState(false);
   const [dayDate, setDayDate] = useState<string>(() => todayISO());
   const [weekAnchor, setWeekAnchor] = useState<string>(() => todayISO());
   const [monthValue, setMonthValue] = useState<string>(() => todayISO().slice(0, 7));
@@ -306,6 +307,37 @@ export function AllocationReportClient({ isAdmin = false }: { isAdmin?: boolean 
     URL.revokeObjectURL(url);
   };
 
+  const exportExcel = async () => {
+    setExportingExcel(true);
+    try {
+      const p = new URLSearchParams({ format: "xlsx" });
+      if (granularity === "all") {
+        p.set("allDates", "1");
+      } else {
+        p.set("from", activeRange.from);
+        p.set("to", activeRange.to);
+      }
+      if (department) p.set("department", department);
+      if (location) p.set("location", location);
+      if (search.trim()) p.set("search", search.trim());
+
+      const res = await fetch(`/api/reports/allocations/export?${p.toString()}`, { cache: "no-store" });
+      if (!res.ok) return;
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download =
+        granularity === "all"
+          ? "allocation_report_all_active.xlsx"
+          : `allocation_report_${activeRange.from}_to_${activeRange.to}.xlsx`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } finally {
+      setExportingExcel(false);
+    }
+  };
+
   return (
     <div className="space-y-6 pb-8">
       {/* Header */}
@@ -332,9 +364,19 @@ export function AllocationReportClient({ isAdmin = false }: { isAdmin?: boolean 
             </Button>
           </Link>
           {reportTab === "utilisation" ? (
-            <Button variant="primary" size="sm" onClick={exportCsv} disabled={filteredRows.length === 0}>
-              Export CSV
-            </Button>
+            <>
+              <Button variant="secondary" size="sm" onClick={exportCsv} disabled={filteredRows.length === 0}>
+                Export CSV
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => void exportExcel()}
+                disabled={filteredRows.length === 0 || exportingExcel}
+              >
+                {exportingExcel ? "Exporting…" : "Export Excel"}
+              </Button>
+            </>
           ) : (
             <>
               <Button

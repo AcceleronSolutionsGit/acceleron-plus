@@ -396,7 +396,7 @@ export function SalesOrdersClient() {
           </p>
         </div>
 
-        <div className="flex shrink-0 items-center gap-2.5">
+        <div className="flex shrink-0 flex-wrap items-center gap-2.5">
           <Button
             variant="secondary"
             size="sm"
@@ -408,6 +408,28 @@ export function SalesOrdersClient() {
               <path d="M4 16v1a2 2 0 002 2h8a2 2 0 002-2v-1M7 10l3 3m0 0l3-3m-3 3V3" />
             </svg>
             Export CSV
+          </Button>
+
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={async () => {
+              const res = await fetch("/api/reports/po-details/export?format=xlsx", { cache: "no-store" });
+              if (!res.ok) return;
+              const blob = await res.blob();
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement("a");
+              a.href = url;
+              a.download = `all_po_details_${new Date().toISOString().slice(0, 10)}.xlsx`;
+              a.click();
+              URL.revokeObjectURL(url);
+            }}
+            className="h-10 text-xs font-semibold gap-2"
+          >
+            <svg className="w-4 h-4 text-emerald-700" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2">
+              <path d="M4 16v1a2 2 0 002 2h8a2 2 0 002-2v-1M7 10l3 3m0 0l3-3m-3 3V3" />
+            </svg>
+            Download All PO Details (Excel)
           </Button>
 
           <Button

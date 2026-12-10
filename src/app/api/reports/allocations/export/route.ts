@@ -9,6 +9,7 @@ import {
 } from "@/lib/exporters/allocations";
 
 export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 // A workbook over a few thousand employees takes a moment.
 export const maxDuration = 60;
 
@@ -32,6 +33,9 @@ export async function GET(req: Request) {
 
     const query: AllocationQuery = {
       asOf: searchParams.get("asOf"),
+      from: searchParams.get("from"),
+      to: searchParams.get("to"),
+      allDates: searchParams.get("allDates") === "1",
       department: searchParams.get("department"),
       location: searchParams.get("location"),
       search: searchParams.get("search"),
