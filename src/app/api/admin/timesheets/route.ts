@@ -111,6 +111,7 @@ export async function GET(req: Request) {
         "ts.user_name",
         "p.code as project_code",
         "p.name as project_name",
+        "p.client_company_name as client_name",
         "ts.log_date",
         "ts.hours_logged",
         "ts.activity_type",
@@ -211,6 +212,7 @@ export async function GET(req: Request) {
         "Employee Email",
         "Project Code",
         "Project Name",
+        "Client Name",
         "Log Date",
         "Day",
         "Hours Logged",
@@ -245,6 +247,7 @@ export async function GET(req: Request) {
           escapeCsv(uInfo.email),
           escapeCsv(r.project_code),
           escapeCsv(r.project_name),
+          escapeCsv(r.client_name ?? ""),
           escapeCsv(fmtDate(logDateStr)),
           escapeCsv(dayName),
           Number(r.hours_logged ?? 0).toFixed(2),
@@ -286,6 +289,7 @@ export async function GET(req: Request) {
       { header: "Email",           key: "email",       width: 28 },
       { header: "Project Code",    key: "proj_code",   width: 14 },
       { header: "Project Name",    key: "proj_name",   width: 36 },
+      { header: "Client Name",     key: "client_name", width: 24 },
       { header: "Log Date",        key: "log_date",    width: 14 },
       { header: "Day",             key: "day",         width: 8  },
       { header: "Hours",           key: "hours",       width: 12 },
@@ -304,7 +308,7 @@ export async function GET(req: Request) {
     headerRow.alignment = { vertical: "middle", horizontal: "center" };
     headerRow.height = 24;
     ws.views = [{ state: "frozen", ySplit: 1 }];
-    ws.autoFilter = { from: "A1", to: "O1" };
+    ws.autoFilter = { from: "A1", to: "P1" };
 
     let rowIdx = 2;
     for (const r of rows) {
@@ -332,6 +336,7 @@ export async function GET(req: Request) {
         email:        uInfo.email,
         proj_code:    String(r.project_code),
         proj_name:    String(r.project_name),
+        client_name:  r.client_name ? String(r.client_name) : "",
         log_date:     fmtDate(logDateStr),
         day:          dayName,
         hours:        Number(r.hours_logged ?? 0),

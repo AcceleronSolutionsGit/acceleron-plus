@@ -148,6 +148,7 @@ export async function GET(req: Request) {
       "ts.project_id",
       "p.code as project_code",
       "p.name as project_name",
+      "p.client_company_name as client_name",
       "ts.user_id",
       "ts.user_name",
       "ts.wbs_name",
@@ -310,6 +311,7 @@ export async function GET(req: Request) {
       projectId: string;
       projectCode: string;
       projectName: string;
+      clientName: string | null;
       userId: string;
       userName: string;
       employeeId: string | null;
@@ -338,9 +340,10 @@ export async function GET(req: Request) {
       const employeeId = uInfo?.employeeId ?? null;
       const projectCode = String(r.project_code ?? "");
       const projectName = String(r.project_name ?? "");
+      const clientName = r.client_name ? String(r.client_name) : null;
 
       if (search) {
-        const hay = `${userName} ${employeeId ?? ""} ${projectCode} ${projectName} ${r.notes ?? ""} ${r.extra_hours_reason ?? ""}`.toLowerCase();
+        const hay = `${userName} ${employeeId ?? ""} ${projectCode} ${projectName} ${clientName ?? ""} ${r.notes ?? ""} ${r.extra_hours_reason ?? ""}`.toLowerCase();
         if (!hay.includes(search)) continue;
       }
 
@@ -363,6 +366,7 @@ export async function GET(req: Request) {
         projectId: pid,
         projectCode,
         projectName,
+        clientName,
         userId: uid,
         userName,
         employeeId,
@@ -407,6 +411,7 @@ export async function GET(req: Request) {
             projectId: string;
             projectCode: string;
             projectName: string;
+            clientName: string | null;
             allocationPercent: number;
             dailyAllocatedHours: number;
             weeklyAllocatedHours: number;
@@ -483,6 +488,7 @@ export async function GET(req: Request) {
           projectId: e.projectId,
           projectCode: e.projectCode,
           projectName: e.projectName,
+          clientName: e.clientName,
           allocationPercent: allocPct,
           dailyAllocatedHours: dailyAlloc,
           weeklyAllocatedHours: weeklyAlloc,
@@ -536,6 +542,7 @@ export async function GET(req: Request) {
             projectId: proj.projectId,
             projectCode: proj.projectCode,
             projectName: proj.projectName,
+            clientName: proj.clientName,
             allocationPercent: proj.allocationPercent,
             dailyAllocatedHours: proj.dailyAllocatedHours,
             weeklyAllocatedHours: proj.weeklyAllocatedHours,

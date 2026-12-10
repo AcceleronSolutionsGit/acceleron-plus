@@ -33,6 +33,7 @@ interface EntryItem {
   projectId: string;
   projectCode: string;
   projectName: string;
+  clientName?: string | null;
   userId: string;
   userName: string;
   employeeId: string | null;
@@ -56,6 +57,7 @@ interface ProjectGroup {
   projectId: string;
   projectCode: string;
   projectName: string;
+  clientName?: string | null;
   allocationPercent?: number;
   dailyAllocatedHours?: number;
   weeklyAllocatedHours?: number;
@@ -504,7 +506,10 @@ export function AdminTimesheetsClient() {
       if (ind.employeeId && ind.employeeId.toLowerCase().includes(q)) return true;
       if (ind.email && ind.email.toLowerCase().includes(q)) return true;
       return ind.projects.some(
-        (p) => p.projectCode.toLowerCase().includes(q) || p.projectName.toLowerCase().includes(q)
+        (p) =>
+          p.projectCode.toLowerCase().includes(q) ||
+          p.projectName.toLowerCase().includes(q) ||
+          (p.clientName ?? "").toLowerCase().includes(q)
       );
     });
   }, [individuals, searchText]);
@@ -1553,6 +1558,11 @@ export function AdminTimesheetsClient() {
                                       <span className="text-sm font-semibold text-navy-900 truncate">
                                         {proj.projectName}
                                       </span>
+                                      {proj.clientName && (
+                                        <span className="text-xs text-navy-500 truncate hidden sm:inline">
+                                          · {proj.clientName}
+                                        </span>
+                                      )}
                                       {proj.isPmOnProject && (
                                         <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 whitespace-nowrap">
                                           PM on project · RM Review

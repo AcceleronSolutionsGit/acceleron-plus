@@ -79,6 +79,7 @@ interface Project {
   id: string;
   code: string;
   name: string;
+  clientName?: string | null;
   roleInProject: string | null;
   allocationPercent: number;
   dailyAllocatedHours: number;
@@ -526,7 +527,9 @@ export function MyTimesheetClient() {
                             </span>
                             <span className="truncate">{changeRequest.title}</span>
                           </div>
-                          <div className="text-[11px] text-navy-400 truncate">{project.code} · Change Request</div>
+                          <div className="text-[11px] text-navy-400 truncate">
+                            {project.code}{project.clientName ? ` · ${project.clientName}` : ""} · Change Request
+                          </div>
                         </>
                       ) : task ? (
                         <>
@@ -534,7 +537,9 @@ export function MyTimesheetClient() {
                             {task.code && <span className="font-mono text-[10px] text-navy-500 mr-1">{task.code}</span>}
                             {task.name}
                           </div>
-                          <div className="text-[11px] text-navy-400 truncate">{project.code} · {project.name}</div>
+                          <div className="text-[11px] text-navy-400 truncate">
+                            {project.code} · {project.name}{project.clientName ? ` · ${project.clientName}` : ""}
+                          </div>
                         </>
                       ) : (
                         <>
@@ -542,6 +547,9 @@ export function MyTimesheetClient() {
                             <span className="font-mono text-[10px] text-navy-500 mr-1">{project.code}</span>
                             {project.name}
                           </div>
+                          {project.clientName && (
+                            <div className="text-[11px] text-navy-500 truncate">{project.clientName}</div>
+                          )}
                           <span className="inline-flex items-center text-[10px] font-semibold text-navy-600 bg-navy-100/80 px-1.5 py-0.5 rounded mt-0.5">
                             {project.allocationPercent}% · {formatHoursMinutes(dailyAlloc)}/day
                           </span>
@@ -754,6 +762,11 @@ export function MyTimesheetClient() {
                                 {project.code}
                               </span>
                               {project.name}
+                              {project.clientName && (
+                                <span className="text-[11px] font-normal text-navy-500 ml-1.5">
+                                  · {project.clientName}
+                                </span>
+                              )}
                               <span className="text-[10px] text-navy-500 font-normal ml-1.5">
                                 general
                               </span>
