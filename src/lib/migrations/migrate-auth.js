@@ -123,6 +123,7 @@ async function run() {
     { code: "member", name: "Team Member", description: "Standard delivery team access" },
     { code: "client", name: "Client", description: "Read-only client portal access" },
     { code: "sales", name: "Sales / Pre-Sales", description: "Access to leads, solutioning, and ITSM" },
+    { code: "finance", name: "Finance & Accounts", description: "Track billing, manage and update invoices across all projects, and export billing/invoicing reports." },
     { code: "ticket_handler", name: "Ticket Handler", description: "Incident tickets handling and reporting" },
     { code: "functional_consultant", name: "Functional Consultant", description: "Functional expertise" },
     { code: "technical_consultant", name: "Technical Consultant", description: "Technical expertise" },

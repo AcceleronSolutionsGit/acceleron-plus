@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { identityDb, projectDb, describeSetupError } from "@/lib/db";
 import { requireRole } from "@/lib/auth";
 import { readJson } from "@/lib/route-helpers";
+import { ensureSystemRoles } from "@/lib/ensure-roles";
 
 export const runtime = "nodejs";
 
@@ -47,6 +48,8 @@ export async function GET(req: Request) {
           .orWhereRaw("lower(u.full_name) like ?", [`%${query}%`])
       );
     }
+
+    await ensureSystemRoles();
 
     const [userRows, allRoles, allUserRoles, activeProjects] = await Promise.all([
       userQuery,

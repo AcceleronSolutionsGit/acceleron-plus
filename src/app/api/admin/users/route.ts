@@ -5,6 +5,7 @@ import { GLOBAL_ROLE_LABELS } from "@/lib/permissions";
 import { deriveAppRole } from "@/lib/session";
 import { readJson } from "@/lib/route-helpers";
 import { syncDarwinboxUsersToDirectory } from "@/lib/darwinbox";
+import { ensureSystemRoles } from "@/lib/ensure-roles";
 
 export const runtime = "nodejs";
 
@@ -74,16 +75,8 @@ export async function GET(req: Request) {
       );
     }
 
-    // Ensure the Finance & Accounts role exists in identity_db.roles so admins can assign it immediately.
-    await identityDb("roles")
-      .insert({
-        code: "finance",
-        name: "Finance & Accounts",
-        description: "Track billing, manage and update invoices across all projects, and export billing/invoicing reports.",
-      })
-      .onConflict("code")
-      .ignore()
-      .catch(() => {});
+    // Ensure built-in system roles (including Finance & Accounts) exist in identity_db.roles.
+    await ensureSystemRoles();
 
     const [rows, roles, allUserRoles] = await Promise.all([
       builder,

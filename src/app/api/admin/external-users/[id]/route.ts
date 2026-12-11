@@ -3,6 +3,7 @@ import { identityDb, projectDb } from "@/lib/db";
 import { requireRole } from "@/lib/auth";
 import { readJson } from "@/lib/route-helpers";
 import { toDateInput } from "@/lib/dates";
+import { ensureSystemRoles } from "@/lib/ensure-roles";
 
 export const runtime = "nodejs";
 
@@ -43,6 +44,8 @@ export async function GET(
     if (!user) {
       return NextResponse.json({ error: "Non-Darwinbox user not found." }, { status: 404 });
     }
+
+    await ensureSystemRoles();
 
     const [userRoles, allRoles, activeProjects, allocations] = await Promise.all([
       identityDb("user_roles")

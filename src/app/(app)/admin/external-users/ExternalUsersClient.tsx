@@ -69,6 +69,7 @@ const ROLE_COLORS: Record<string, string> = {
   consultant: "bg-purple-50 text-purple-700 ring-purple-600/20",
   agent: "bg-cyan-50 text-cyan-700 ring-cyan-600/20",
   sales: "bg-pink-50 text-pink-700 ring-pink-600/20",
+  finance: "bg-teal-50 text-teal-700 ring-teal-600/20",
   client: "bg-slate-50 text-slate-700 ring-slate-600/20",
 };
 

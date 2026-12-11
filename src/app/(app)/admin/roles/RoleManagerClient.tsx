@@ -19,7 +19,7 @@ interface ManagedUser {
   lastLoginAt: string | null;
   roleCode: string | null;
   roleName: string | null;
-  appRole: "admin" | "pm" | "member" | "client";
+  appRole: "admin" | "pm" | "finance" | "member" | "client";
   designation: string | null;
   department: string | null;
   officeLocation: string | null;
@@ -40,6 +40,7 @@ const ROLE_COLOR: Record<string, string> = {
   member: "bg-navy-500/10 text-navy-700",
   client: "bg-violet-500/10 text-violet-700",
   sales: "bg-fuchsia-500/10 text-fuchsia-700",
+  finance: "bg-teal-600/10 text-teal-700",
   functional_consultant: "bg-amber-600/10 text-amber-700",
   technical_consultant: "bg-cyan-600/10 text-cyan-700",
   ticket_handler: "bg-emerald-600/10 text-emerald-700",
@@ -65,6 +66,7 @@ const WHAT_THEY_CAN_DO: Record<string, string[]> = {
   member: ["See projects they are on", "Update progress on their own work", "Log their own time", "Raise risks and tickets", "No commercial visibility"],
   client: ["Read the plan and shared documents", "See invoices raised to them", "Raise tickets", "Change nothing"],
   sales: ["Access leads and solutioning", "Full access to ITSM", "View projects and financials"],
+  finance: ["Full access to all projects for billing and invoice tracking", "Create, update, and record payments on invoices", "Access Sales Orders & PO Register", "Export Billing & Invoicing Report and PO Details"],
   functional_consultant: ["Manage functional specifications", "Execute and support project deliverables", "Log time and track tasks"],
   technical_consultant: ["Manage technical implementation & configurations", "Execute and support project deliverables", "Log time and track tasks"],
   ticket_handler: ["Manage, assign and resolve ITSM support tickets", "Update ticket statuses and assignments"],
