@@ -142,9 +142,23 @@ export async function proxy(request: NextRequest) {
       pathname.startsWith("/api/admin/salaries/")) &&
     isSalaryManager(payload);
 
+  // Finance & Accounts (and PMs) can access Sales Orders & Invoicing under /admin.
+  const isFinanceOrPm =
+    payload.role === "finance" ||
+    payload.role === "pm" ||
+    Boolean(payload.additionalRoles?.includes("finance")) ||
+    Boolean(payload.additionalRoles?.includes("pm"));
+  const isFinanceSalesOrderPath =
+    (pathname === "/admin/sales-orders" ||
+      pathname.startsWith("/admin/sales-orders/") ||
+      pathname === "/api/admin/sales-orders" ||
+      pathname.startsWith("/api/admin/sales-orders/")) &&
+    isFinanceOrPm;
+
   if (
     !isManagerPath &&
     !isSalaryPath &&
+    !isFinanceSalesOrderPath &&
     ADMIN_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`)) &&
     payload.role !== "admin"
   ) {

@@ -74,6 +74,17 @@ export async function GET(req: Request) {
       );
     }
 
+    // Ensure the Finance & Accounts role exists in identity_db.roles so admins can assign it immediately.
+    await identityDb("roles")
+      .insert({
+        code: "finance",
+        name: "Finance & Accounts",
+        description: "Track billing, manage and update invoices across all projects, and export billing/invoicing reports.",
+      })
+      .onConflict("code")
+      .ignore()
+      .catch(() => {});
+
     const [rows, roles, allUserRoles] = await Promise.all([
       builder,
       identityDb("roles").select("id", "code", "name", "description").orderBy("code"),

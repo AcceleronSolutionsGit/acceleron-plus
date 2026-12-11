@@ -9,6 +9,7 @@ export const dynamic = "force-dynamic";
 export default async function PMTProjectsPage() {
   const [projects, session] = await Promise.all([getProjects(), getSession()]);
   const isAdmin = session?.role === "admin" || Boolean(session?.additionalRoles?.includes("admin"));
+  const isFinance = session?.role === "finance" || Boolean(session?.additionalRoles?.includes("finance"));
   const viewer = session ? { role: session.role, additionalRoles: session.additionalRoles, userId: session.userId } : null;
   const isDmOrPm =
     session?.role === "pm" ||
@@ -19,10 +20,11 @@ export default async function PMTProjectsPage() {
     projectsAllocatedTo(session?.userId),
   ]);
 
-  // Non-admins (PM, DM, members, external users) see projects they manage OR are allocated to
-  const targetProjects = isAdmin
-    ? projects
-    : projects.filter((p) => managed.has(p.id) || allocated.has(p.id));
+  // Admins and Finance & Accounts see all projects; others see projects they manage OR are allocated to
+  const targetProjects =
+    isAdmin || isFinance
+      ? projects
+      : projects.filter((p) => managed.has(p.id) || allocated.has(p.id));
 
   const visible = targetProjects.map((p) =>
     canSeeProjectFinancials(viewer, p, managed) ? p : redactProjectFinancials(p)
@@ -30,5 +32,10 @@ export default async function PMTProjectsPage() {
 
   // Scrapped projects never reach here — `getProjects` excludes them —
   // so the list is always the live ones.
-  return <ProjectListClient projects={visible} userRole={isAdmin ? "admin" : (session?.role ?? "member")} />;
+  return (
+    <ProjectListClient
+      projects={visible}
+      userRole={isAdmin ? "admin" : isFinance ? "finance" : (session?.role ?? "member")}
+    />
+  );
 }

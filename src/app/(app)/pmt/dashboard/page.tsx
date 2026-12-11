@@ -18,6 +18,7 @@ export default async function PMTDashboardPage() {
   const viewer = session ? { role: session.role, userId: session.userId } : null;
 
   const isAdmin = session?.role === "admin" || Boolean(session?.additionalRoles?.includes("admin"));
+  const isFinance = session?.role === "finance" || Boolean(session?.additionalRoles?.includes("finance"));
   const allProjects = fullProjects.filter((p) =>
     ["initiated", "planning", "active", "on_hold"].includes(String(p.status ?? "").toLowerCase())
   );
@@ -34,10 +35,11 @@ export default async function PMTDashboardPage() {
     projectsAllocatedTo(session?.userId),
   ]);
 
-  // Non-admins (PM, DM, members) see projects they manage OR are allocated to
-  const targetProjects = isAdmin
-    ? allProjects
-    : allProjects.filter((p) => managed.has(p.id) || allocated.has(p.id));
+  // Admins and Finance see all projects; others see projects they manage OR are allocated to
+  const targetProjects =
+    isAdmin || isFinance
+      ? allProjects
+      : allProjects.filter((p) => managed.has(p.id) || allocated.has(p.id));
 
   const financeIds = new Set(
     targetProjects.filter((p) => canSeeProjectFinancials(viewer, p, managed)).map((p) => p.id)
@@ -187,9 +189,10 @@ export default async function PMTDashboardPage() {
   }));
 
   // 5. Executive KPIs: Health, Group/Non-Group, Company Health, PM Health, AMS, Incomplete Info, Inactive Users
-  const scopedFull = isAdmin
-    ? fullProjects
-    : fullProjects.filter((p) => managed.has(p.id) || allocated.has(p.id));
+  const scopedFull =
+    isAdmin || isFinance
+      ? fullProjects
+      : fullProjects.filter((p) => managed.has(p.id) || allocated.has(p.id));
   const scopedIds = scopedFull.map((p) => p.id);
 
   const [teamStatsRows, invStatsRows, amsTicketRows] = scopedIds.length > 0
@@ -383,7 +386,7 @@ export default async function PMTDashboardPage() {
       projects={projects}
       milestones={milestones}
       costData={costData}
-      financeScope={viewer?.role === "admin" ? "all" : "managed"}
+      financeScope={isAdmin || isFinance ? "all" : "managed"}
       phaseDistribution={phaseDistribution}
       monthlyTicketTrend={monthlyTicketTrend}
       ticketPriorityBreakdown={ticketPriorityBreakdown}

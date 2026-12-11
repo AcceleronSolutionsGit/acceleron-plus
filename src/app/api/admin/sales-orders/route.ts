@@ -19,7 +19,7 @@ const MAX_BYTES = 12 * 1024 * 1024;
 // ── GET /api/admin/sales-orders ────────────────────────────────
 export async function GET(req: Request) {
   try {
-    const auth = await requireRole(["admin", "pm"]);
+    const auth = await requireRole(["admin", "pm", "finance"]);
     if (!auth.ok) return auth.response;
 
     const url = new URL(req.url);
@@ -176,7 +176,7 @@ export async function GET(req: Request) {
 // ── POST /api/admin/sales-orders ───────────────────────────────
 export async function POST(req: Request) {
   try {
-    const auth = await requireRole(["admin", "pm"]);
+    const auth = await requireRole(["admin", "pm", "finance"]);
     if (!auth.ok) return auth.response;
 
     let form: FormData;
@@ -240,7 +240,7 @@ export async function POST(req: Request) {
 // ── DELETE /api/admin/sales-orders ─────────────────────────────
 export async function DELETE(req: Request) {
   try {
-    const auth = await requireRole(["admin", "pm"]);
+    const auth = await requireRole(["admin", "pm", "finance"]);
     if (!auth.ok) return auth.response;
 
     const url = new URL(req.url);

@@ -192,6 +192,7 @@ export function Sidebar({
   const appRole = deriveAppRole(user.role?.code);
   const allRoles = [appRole, ...(user.roles?.map(r => deriveAppRole(r.code)) || [])];
   const isAdmin = allRoles.includes("admin");
+  const isFinance = allRoles.includes("finance");
   const canManageSalaries = isSalaryManager(user);
   const canManageItsmMasters = isAdmin || allRoles.includes("sales") || allRoles.includes("ticket_handler");
 
@@ -502,6 +503,13 @@ export function Sidebar({
           </>
         )}
 
+        {!isAdmin && isFinance && (
+          <>
+            <NavSection label="Finance & Billing" isCollapsed={isCollapsed} />
+            <NavItem href="/admin/sales-orders" icon={<UploadCloudIcon />} label="Sales Orders & Invoicing" isCollapsed={isCollapsed} />
+          </>
+        )}
+
         {/* Administration is admin-only. The proxy blocks /admin regardless,
             but showing links that lead to a redirect is its own small cruelty. */}
         {isAdmin && (
@@ -713,6 +721,12 @@ export function Sidebar({
                   <NavItem href="/admin/skills" icon={<SkillIcon />} label="Skills" isCollapsed={false} />
                   <NavItem href="/admin/audit-logs" icon={<ActivityIcon />} label="Audit Logs" isCollapsed={false} />
                   <NavItem href="/admin/settings" icon={<SettingsIcon />} label="Settings" isCollapsed={false} />
+                </>
+              )}
+              {!isAdmin && isFinance && (
+                <>
+                  <NavSection label="Finance & Billing" isCollapsed={false} />
+                  <NavItem href="/admin/sales-orders" icon={<UploadCloudIcon />} label="Sales Orders & Invoicing" isCollapsed={false} />
                 </>
               )}
               {!isAdmin && canManageSalaries && (

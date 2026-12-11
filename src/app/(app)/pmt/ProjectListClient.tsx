@@ -663,8 +663,30 @@ export function ProjectListClient({
                   Scrapped
                 </Link>
               )}
-              {(userRole === "admin" || userRole === "pm") && (
+              {(userRole === "admin" || userRole === "pm" || userRole === "finance") && (
                 <>
+                  <Button
+                    variant="secondary"
+                    onClick={async () => {
+                      const res = await fetch("/api/reports/billing/export?format=xlsx", { cache: "no-store" });
+                      if (!res.ok) {
+                        alert("Could not download Billing & Invoices report.");
+                        return;
+                      }
+                      const blob = await res.blob();
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement("a");
+                      a.href = url;
+                      a.download = `billing_invoicing_report_${new Date().toISOString().slice(0, 10)}.xlsx`;
+                      a.click();
+                      URL.revokeObjectURL(url);
+                    }}
+                  >
+                    <svg className="h-4 w-4" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
+                      <path d="M4 16v1a2 2 0 002 2h8a2 2 0 002-2v-1M7 10l3 3m0 0l3-3m-3 3V3" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                    Billing Report
+                  </Button>
                   <Button
                     variant="secondary"
                     onClick={async () => {
@@ -687,14 +709,16 @@ export function ProjectListClient({
                     </svg>
                     Download PO Details
                   </Button>
-                  <Button data-guide="project:new" onClick={() => router.push('/pmt/new')}>
-                    <svg className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden>
-                      <path fillRule="evenodd" d="M10 3a1 1 0 011 1v5h5a1 1 0 110 2h-5v5a1 1 0 11-2 0v-5H4a1 1 0 110-2h5V4a1 1 0 011-1z" clipRule="evenodd" />
-                    </svg>
-                    New project
-                    <kbd className="ml-1 hidden rounded border border-white/25 px-1 font-mono text-[10px] leading-4 text-white/70 sm:inline">N</kbd>
-                  </Button>
                 </>
+              )}
+              {(userRole === "admin" || userRole === "pm") && (
+                <Button data-guide="project:new" onClick={() => router.push('/pmt/new')}>
+                  <svg className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden>
+                    <path fillRule="evenodd" d="M10 3a1 1 0 011 1v5h5a1 1 0 110 2h-5v5a1 1 0 11-2 0v-5H4a1 1 0 110-2h5V4a1 1 0 011-1z" clipRule="evenodd" />
+                  </svg>
+                  New project
+                  <kbd className="ml-1 hidden rounded border border-white/25 px-1 font-mono text-[10px] leading-4 text-white/70 sm:inline">N</kbd>
+                </Button>
               )}
             </div>
           }

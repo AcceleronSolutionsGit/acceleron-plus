@@ -179,6 +179,12 @@ export function deriveAppRole(roleCode: string | undefined | null): AppRole {
     case "project_manager":
     case "delivery_manager":
       return "pm";
+    case "finance":
+    case "finance_accounts":
+    case "finance_and_accounts":
+    case "accounts":
+    case "accountant":
+      return "finance";
     case "sales":
     case "pre_sales":
       return "sales";

@@ -121,6 +121,21 @@ const GLOBAL: Record<AppRole, Capability[]> = {
     "export.plan", "export.financials",
   ],
 
+  // Finance & Accounts: visibility across all projects to track billing,
+  // manage & update invoices, view financials/costs, and export billing reports.
+  finance: [
+    "project.view",
+    "plan.view",
+    "risk.view",
+    "governance.view",
+    "financials.view", "invoice.view", "invoice.manage",
+    "timesheet.logOwn", "timesheet.viewAll",
+    "document.view", "document.upload",
+    "team.view", "team.viewCost",
+    "ticket.view", "ticket.create",
+    "export.plan", "export.financials",
+  ],
+
   // Delivery team. Updates the work they are doing, logs their own time,
   // raises risks. No commercial visibility.
   member: [
@@ -329,7 +344,7 @@ export function canSeeProjectFinancials(
 ): boolean {
   if (!viewer) return false;
   const roles = [viewer.role, ...(viewer.additionalRoles || [])];
-  if (roles.includes("admin")) return true;
+  if (roles.includes("admin") || roles.includes("finance")) return true;
   if (roles.includes("client")) return false;
 
   if (viewer.userId) {
@@ -360,10 +375,9 @@ export function can(context: AccessContext, capability: Capability): boolean {
   const allRoles = [context.role, ...(context.additionalRoles || [])];
   if (allRoles.includes("admin")) return true;
 
-  // Money on a project: its PMs and admins only (see above). This is
-  // decided before anything else, because it is not a layer question.
+  // Money on a project: its PMs, Finance & Accounts, and admins only.
   if (context.projectScoped && isFinancialCapability(capability)) {
-    return !allRoles.includes("client") && context.isProjectManager === true;
+    return !allRoles.includes("client") && (context.isProjectManager === true || allRoles.includes("finance"));
   }
 
   // A client account is never raised by a project row, only narrowed.
@@ -425,6 +439,11 @@ export const GLOBAL_ROLE_LABELS: Record<AppRole, { name: string; description: st
     name: "Project Manager",
     description:
       "Creates projects and runs the ones they are PM on. Sees budget, cost and invoices only on projects where they are a PM.",
+  },
+  finance: {
+    name: "Finance & Accounts",
+    description:
+      "Full access to all projects to track billing, create & update invoices, view financials/costs, and export billing & PO reports.",
   },
   member: {
     name: "Team Member",

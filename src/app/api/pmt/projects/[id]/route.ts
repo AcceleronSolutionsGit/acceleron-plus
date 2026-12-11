@@ -23,7 +23,8 @@ export async function GET(req: Request, context: { params: Promise<{ id: string 
     if (!guard.ok) return guard.response;
 
     const isAdmin = guard.session.role === "admin" || guard.session.additionalRoles?.includes("admin");
-    if (!isAdmin && !guard.access.isProjectManager && !guard.access.isProjectOwner && !guard.access.projectRole) {
+    const isFinance = guard.session.role === "finance" || guard.session.additionalRoles?.includes("finance");
+    if (!isAdmin && !isFinance && !guard.access.isProjectManager && !guard.access.isProjectOwner && !guard.access.projectRole) {
       return NextResponse.json({ error: "Project not found" }, { status: 404 });
     }
 

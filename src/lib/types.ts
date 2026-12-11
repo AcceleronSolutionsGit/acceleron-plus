@@ -1081,7 +1081,7 @@ export interface ProjectCostSummary {
 
 // ─── App-level user roles ───────────────────────────────────────────
 
-export type AppRole = "admin" | "pm" | "member" | "client" | "sales" | "ticket_handler" | "functional_consultant" | "technical_consultant";
+export type AppRole = "admin" | "pm" | "finance" | "member" | "client" | "sales" | "ticket_handler" | "functional_consultant" | "technical_consultant";
 
 // ─── Project Document Vault ─────────────────────────────────────────
 

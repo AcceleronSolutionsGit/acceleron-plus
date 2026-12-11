@@ -41,7 +41,7 @@ function isPoDoc(doc: Record<string, unknown>): boolean {
  */
 export async function GET(req: Request) {
   try {
-    const auth = await requireRole(["admin", "pm"]);
+    const auth = await requireRole(["admin", "pm", "finance"]);
     if (!auth.ok) return auth.response;
 
     const { searchParams } = new URL(req.url);

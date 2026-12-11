@@ -23,16 +23,17 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
 
   const session = await getSession();
   const isAdmin = session?.role === "admin" || Boolean(session?.additionalRoles?.includes("admin"));
+  const isFinance = session?.role === "finance" || Boolean(session?.additionalRoles?.includes("finance"));
   const access = await getProjectAccess(project.id, session);
 
-  // Non-admins (PM, DM, members) may only view projects they are allocated to
-  if (!isAdmin && !access.isProjectManager && !access.isProjectOwner && !access.projectRole) {
+  // Non-admins (PM, DM, members) may only view projects they are allocated to; Finance & Accounts has access to all projects
+  if (!isAdmin && !isFinance && !access.isProjectManager && !access.isProjectOwner && !access.projectRole) {
     notFound();
   }
 
   // Allocated PMs, delivery managers, leads, and admins get the admin view on this project;
   const isAdminView = isAdmin || access.isProjectManager || access.isProjectOwner;
-  const userRole = isAdminView ? "admin" : (session?.role === "client" ? "client" : "member");
+  const userRole = isAdminView ? "admin" : isFinance ? "finance" : (session?.role === "client" ? "client" : "member");
   const permissions = {
     canReschedule: can(access, "plan.reschedule"),
     canCreatePlan: can(access, "plan.create"),
