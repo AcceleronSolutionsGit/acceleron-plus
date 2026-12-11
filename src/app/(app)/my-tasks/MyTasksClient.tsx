@@ -264,7 +264,7 @@ function TaskRow({
             {task.wbsName}
           </p>
           <p className="text-[11px] text-navy-500">
-            <Link href={`/pmt/${task.projectCode}`} className="underline hover:text-navy-700">
+            <Link href={`/pmt/${task.projectCode || task.projectId}`} className="underline hover:text-navy-700">
               {task.projectCode}
             </Link>{" "}
             {task.projectName}

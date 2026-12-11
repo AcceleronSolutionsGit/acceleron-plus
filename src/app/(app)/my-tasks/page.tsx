@@ -14,7 +14,13 @@ export default async function MyTasksPage() {
   const session = await getSession();
   if (!session) redirect("/login");
 
-  if (session.role !== "admin") {
+  const isAdminOrPm =
+    session.role === "admin" ||
+    session.role === "pm" ||
+    Boolean(session.additionalRoles?.includes("admin")) ||
+    Boolean(session.additionalRoles?.includes("pm"));
+
+  if (!isAdminOrPm) {
     return <ComingSoonPlaceholder moduleName="My Tasks & Assignments" />;
   }
 

@@ -57,6 +57,17 @@ function labelFor(segment: string) {
     .join(" ");
 }
 
+function resolveBreadcrumbHref(parts: string[], index: number): string | null {
+  const raw = "/" + parts.slice(0, index + 1).join("/");
+  if (raw === "/admin") return "/admin/masters";
+  if (raw === "/admin/masters/employees") return "/admin/masters";
+  if (raw === "/itsm/masters") return "/itsm/masters/groups";
+  if (/^\/admin\/(?:external-users|non-darwinbox-users)\/[^/]+$/.test(raw)) return null;
+  if (/^\/pmt\/[^/]+\/change-requests$/.test(raw)) return "/" + parts.slice(0, index).join("/");
+  if (/^\/pmt\/scrapped\/[^/]+$/.test(raw)) return "/pmt/scrapped";
+  return raw;
+}
+
 function Breadcrumbs() {
   const pathname = usePathname();
   const parts = pathname.split("/").filter(Boolean);
@@ -66,10 +77,11 @@ function Breadcrumbs() {
     <nav aria-label="Breadcrumb" className="min-w-0">
       <ol className="flex min-w-0 items-center gap-1.5 text-[13px]">
         {parts.map((part, i) => {
-          const href = "/" + parts.slice(0, i + 1).join("/");
+          const rawHref = "/" + parts.slice(0, i + 1).join("/");
+          const resolvedHref = resolveBreadcrumbHref(parts, i);
           const last = i === parts.length - 1;
           return (
-            <li key={href} className="flex min-w-0 items-center gap-1.5">
+            <li key={rawHref} className="flex min-w-0 items-center gap-1.5">
               {i > 0 && (
                 <svg
                   aria-hidden
@@ -91,13 +103,15 @@ function Breadcrumbs() {
                 >
                   {labelFor(part)}
                 </span>
-              ) : (
+              ) : resolvedHref ? (
                 <Link
-                  href={href}
+                  href={resolvedHref}
                   className="truncate text-navy-400 transition-colors duration-150 hover:text-navy-700"
                 >
                   {labelFor(part)}
                 </Link>
+              ) : (
+                <span className="truncate text-navy-400">{labelFor(part)}</span>
               )}
             </li>
           );

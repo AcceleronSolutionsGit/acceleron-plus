@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useRef, useCallback, useEffect } from "react";
+import { withBase } from "@/lib/base-path";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { Combobox } from "@/components/ui/Combobox";
@@ -241,7 +242,7 @@ export function AutoTicketModal({ isOpen, onClose, onTicketCreated, projects = [
         ) : step === "success" ? (
           <div className="flex justify-end gap-2 w-full">
             <Button variant="secondary" onClick={onClose}>Close</Button>
-            <Button onClick={() => window.open(`/itsm/${createdTicket?.ticket_number || createdTicket?.ticketNumber}`, "_blank")}>
+            <Button onClick={() => window.open(withBase(`/itsm/${createdTicket?.ticket_number || createdTicket?.ticketNumber}`), "_blank")}>
               View Ticket
             </Button>
           </div>

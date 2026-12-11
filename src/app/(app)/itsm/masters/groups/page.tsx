@@ -11,9 +11,13 @@ export default async function ItsmGroupsPage() {
   if (!auth.ok) redirect("/login");
 
   // Restrict to admins or specific roles
-  const allRoles = [auth.session.role, ...(auth.session.additionalRoleCodes || [])];
+  const allRoles = [
+    auth.session.role,
+    ...(auth.session.additionalRoles || []),
+    ...(auth.session.additionalRoleCodes || []),
+  ];
   if (!allRoles.includes("admin") && !allRoles.includes("sales") && !allRoles.includes("ticket_handler")) {
-    return notFound();
+    redirect("/itsm");
   }
 
   const users = await identityDb("users")

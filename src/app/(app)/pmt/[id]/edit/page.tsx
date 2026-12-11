@@ -1,5 +1,5 @@
 import React from "react";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { getProject } from "@/lib/api";
 import { getSession, getProjectAccess } from "@/lib/auth";
 import { can, describeAccess, redactProjectFinancials } from "@/lib/permissions";
@@ -15,7 +15,7 @@ export default async function ProjectEditPage({ params }: { params: Promise<{ id
   const session = await getSession();
 
   const access = await getProjectAccess(project.id, session);
-  if (!can(access, "project.edit")) notFound();
+  if (!can(access, "project.edit")) redirect(`/pmt/${project.code || project.id}`);
 
   const permissions = {
     canChangeProjectManager: access.role === "admin" || access.isProjectManager === true,
